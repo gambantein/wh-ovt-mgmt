@@ -2,6 +2,9 @@ package io.github.gambantein.whovtmgmt.ui.list
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +25,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckBox
@@ -30,6 +36,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -55,6 +62,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,6 +106,8 @@ fun ItemListScreen(
     onScan: () -> Unit,
     onEdit: (Long) -> Unit,
     onRegisterBarcode: (ScannedCode) -> Unit,
+    onOpenDataManagement: () -> Unit = {},
+    onOpenTags: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val resources = LocalResources.current
@@ -104,7 +115,9 @@ fun ItemListScreen(
     val listState = rememberLazyListState()
     var sortMenu by remember { mutableStateOf(false) }
     var settingsSheet by rememberSaveable { mutableStateOf(false) }
+    var searchSheet by rememberSaveable { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -135,6 +148,9 @@ fun ItemListScreen(
                     actionIconContentColor = Color.White,
                 ),
                 actions = {
+                    IconButton(onClick = { searchSheet = true }) {
+                        Icon(Icons.Filled.Search, stringResource(R.string.action_search))
+                    }
                     Box {
                         IconButton(onClick = { sortMenu = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.action_sort))
@@ -151,6 +167,29 @@ fun ItemListScreen(
                     }
                     IconButton(onClick = { settingsSheet = true }) {
                         Icon(Icons.Filled.Tune, stringResource(R.string.action_display_settings))
+                    }
+                    Box {
+                        IconButton(onClick = { moreMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, stringResource(R.string.more_cd))
+                        }
+                        DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tags_title)) },
+                                leadingIcon = { Icon(Icons.Filled.Sell, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    onOpenTags()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.data_title)) },
+                                leadingIcon = { Icon(Icons.Filled.Backup, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    onOpenDataManagement()
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -194,6 +233,33 @@ fun ItemListScreen(
                         trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.clear_filter_cd), Modifier.size(18.dp)) },
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
+                }
+                if (state.search.isActive) {
+                    InputChip(
+                        selected = true,
+                        onClick = { searchSheet = true },
+                        label = {
+                            Text(
+                                stringResource(R.string.search_active, searchSummary(state.search, state.tags), state.rows.size),
+                                maxLines = 2,
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Filled.Search, null, Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            IconButton(onClick = viewModel::clearSearch, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Filled.Close, stringResource(R.string.search_clear_cd), Modifier.size(18.dp))
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                    if (state.rows.isEmpty()) {
+                        Text(
+                            stringResource(R.string.search_no_result),
+                            textAlign = TextAlign.Center,
+                            color = AppColors.Sub,
+                            modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                        )
+                    }
                 }
                 if (state.loaded && state.totalCount == 0) {
                     Text(
@@ -257,6 +323,27 @@ fun ItemListScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (searchSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { searchSheet = false },
+            // 途中までの開き方をやめ、全体に開く（下の「検索」ボタンが隠れないように）
+            sheetState = rememberBottomSheetState(
+                SheetValue.Hidden,
+                setOf(SheetValue.Hidden, SheetValue.Expanded),
+            ),
+        ) {
+            SearchSheet(
+                initial = state.search,
+                tags = state.tags,
+                onApply = {
+                    viewModel.applySearch(it)
+                    searchSheet = false
+                },
+                onClear = viewModel::clearSearch,
+            )
         }
     }
 
@@ -324,14 +411,21 @@ private fun ItemRow(
                 if (ListColumn.MAKER in visible && item.maker.isNotBlank()) add(item.maker)
                 if (showAddress && item.address.isNotBlank()) add(item.address)
             }
-            if (middle.isNotEmpty()) {
-                Text(
-                    middle.joinToString(" ｜ "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppColors.DarkSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val tag = item.tagName?.takeIf { ListColumn.TAG in visible }
+            if (middle.isNotEmpty() || tag != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    tag?.let {
+                        TagLabel(it)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        middle.joinToString(" ｜ "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.DarkSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             val showIn = ListColumn.INBOUND_DATE in visible
             val showOut = ListColumn.OUTBOUND_DATE in visible
@@ -346,6 +440,22 @@ private fun ItemRow(
             }
         }
     }
+}
+
+/** 行に出すタグの小さな札 */
+@Composable
+private fun TagLabel(name: String) {
+    Text(
+        name,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Bold,
+        color = AppColors.Main,
+        maxLines = 1,
+        modifier = Modifier
+            .background(AppColors.SelectedRow, RoundedCornerShape(4.dp))
+            .border(1.dp, AppColors.Main, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp),
+    )
 }
 
 @Composable

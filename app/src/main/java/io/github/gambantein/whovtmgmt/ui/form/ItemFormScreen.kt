@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -40,6 +41,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.domain.Suggestions
+import io.github.gambantein.whovtmgmt.domain.model.Tag
 import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import io.github.gambantein.whovtmgmt.ui.common.display
 import io.github.gambantein.whovtmgmt.ui.common.labelRes
@@ -106,8 +109,10 @@ fun ItemFormScreen(
     onOpenExisting: (barcode: String) -> Unit,
     onTakeAndSave: (() -> Unit)? = null,
     onRetake: (() -> Unit)? = null,
+    onEditTags: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
     val makerCandidates by viewModel.makerCandidates.collectAsStateWithLifecycle()
     val addressCandidates by viewModel.addressCandidates.collectAsStateWithLifecycle()
     val draft = state.draft
@@ -159,7 +164,19 @@ fun ItemFormScreen(
         },
         bottomBar = {
             Surface(shadowElevation = 4.dp) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val enabled = state.initialized && !state.saving && !state.processingPhoto
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // 入力から追加（F2）は、写真を撮らずに保存することもできる（設計書 Q4）
+                    if (onTakeAndSave != null) {
+                        OutlinedButton(
+                            onClick = viewModel::requestSave,
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f).height(56.dp),
+                        ) { Text(stringResource(R.string.save_without_photo), maxLines = 1) }
+                    }
                     Button(
                         onClick = {
                             if (onTakeAndSave != null) {
@@ -168,8 +185,8 @@ fun ItemFormScreen(
                                 viewModel.requestSave()
                             }
                         },
-                        enabled = state.initialized && !state.saving && !state.processingPhoto,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).height(56.dp),
                     ) {
                         if (state.saving) {
                             CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
@@ -194,7 +211,8 @@ fun ItemFormScreen(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            draft.currentPhoto?.let { photo ->
+            val photo = draft.currentPhoto
+            if (photo != null) {
                 PhotoRow(
                     photoPath = photo,
                     emphasizePick = draft.officialName.isBlank(),
@@ -202,6 +220,13 @@ fun ItemFormScreen(
                     onPickText = onPickText,
                     onRetake = onRetake,
                 )
+            } else if (onRetake != null) {
+                // 写真なしで登録した品物は、編集からあとで写真を撮れる
+                OutlinedButton(onClick = onRetake, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Icon(Icons.Filled.PhotoCamera, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.take_photo))
+                }
             }
 
             // バーコード欄：読み取った値で下の名前欄が埋まるため先頭に置く（設計書 5.5）
@@ -252,6 +277,12 @@ fun ItemFormScreen(
                 autofilled = TextTarget.MAKER in state.autofilled,
                 onChange = { viewModel.updateText(TextTarget.MAKER, it) },
                 candidates = makerCandidates,
+            )
+            TagSelector(
+                tags = tags,
+                selectedId = draft.tagId,
+                onSelect = { id -> viewModel.updateDraft { it.copy(tagId = id) } },
+                onEditTags = onEditTags,
             )
             SuggestTextField(
                 value = draft.address,
@@ -503,6 +534,30 @@ private fun SuggestTextField(
                     )
                 }
             }
+        }
+    }
+}
+
+/** タグ（設計書 3.10）。1つだけ選べる。選んだタグをもう一度押すとタグなしに戻る */
+@Composable
+private fun TagSelector(tags: List<Tag>, selectedId: Long?, onSelect: (Long?) -> Unit, onEditTags: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.field_tag), style = MaterialTheme.typography.bodyMedium, color = AppColors.Sub)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tags.forEach { tag ->
+                FilterChip(
+                    selected = tag.id == selectedId,
+                    onClick = { onSelect(if (tag.id == selectedId) null else tag.id) },
+                    label = { Text(tag.name) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+            AssistChip(
+                onClick = onEditTags,
+                label = { Text(stringResource(R.string.edit_tags)) },
+                leadingIcon = { Icon(Icons.Filled.Sell, null, Modifier.size(18.dp)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
         }
     }
 }

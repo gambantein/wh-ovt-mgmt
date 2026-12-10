@@ -27,7 +27,7 @@ class ItemRepository @Inject constructor(
 
     fun observeById(id: Long): Flow<Item?> = itemDao.observeById(id).map { it?.toModel() }
 
-    suspend fun getById(id: Long): Item? = itemDao.getById(id)?.toModel()
+    suspend fun getById(id: Long): Item? = itemDao.getWithTagById(id)?.toModel()
 
     suspend fun findByBarcode(barcode: String): List<Item> =
         if (barcode.isBlank()) emptyList() else itemDao.findByBarcode(barcode).map { it.toModel() }
@@ -107,5 +107,6 @@ class ItemRepository @Inject constructor(
         barcodeFormat = if (barcode.isBlank()) "" else barcodeFormat,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        tagId = tagId,
     )
 }

@@ -26,6 +26,8 @@ object ItemSorter {
             SortKey.OFFICIAL_NAME -> textComparator(collator, ascending) { it.officialName }
             SortKey.SHORT_NAME -> textComparator(collator, ascending) { it.shortName }
             SortKey.MAKER -> textComparator(collator, ascending) { it.maker }
+            // タグはタグの並び順（最初から用意したもの → 追加した順）で並べる。タグなしは末尾
+            SortKey.TAG -> orderComparator(ascending) { it.tagOrder }
             SortKey.OUTBOUND_DATE -> dateComparator(ascending) { it.outboundDate }
             SortKey.INBOUND_DATE -> dateComparator(ascending) { it.inboundDate }
         }
@@ -42,6 +44,19 @@ object ItemSorter {
                 y.isEmpty() -> -1
                 ascending -> collator.compare(x, y)
                 else -> collator.compare(y, x)
+            }
+        }
+
+    private fun orderComparator(ascending: Boolean, selector: (Item) -> Int?) =
+        Comparator<Item> { a, b ->
+            val x = selector(a)
+            val y = selector(b)
+            when {
+                x == null && y == null -> 0
+                x == null -> 1
+                y == null -> -1
+                ascending -> x.compareTo(y)
+                else -> y.compareTo(x)
             }
         }
 

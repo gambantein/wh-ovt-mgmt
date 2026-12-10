@@ -9,8 +9,10 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.google.common.truth.Truth.assertThat
@@ -52,6 +54,9 @@ class AppFlowTest {
 
     @Inject
     lateinit var repository: ItemRepository
+
+    @Inject
+    lateinit var tagRepository: io.github.gambantein.whovtmgmt.data.TagRepository
 
     @Before
     fun setUp() {
@@ -206,6 +211,109 @@ class AppFlowTest {
         waitForText("A-01-03")
         waitForText("A-01-04")
         assertThat(compose.onAllNodes(hasText("C-01-01")).fetchSemanticsNodes()).isEmpty()
+    }
+
+    @Test
+    fun addFromFormCanSaveWithoutPhotoAndAddPhotoLater() {
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        compose.onNode(hasText("商品名正式名称 *")).performTextInput("六角ナット M8")
+        screenshot(compose.onRoot(), "10_add_without_photo")
+        compose.onNodeWithText("写真なしで保存").performClick()
+
+        // 一覧に戻り、新しい行が選ばれている。写真はない
+        waitForText("保存しました")
+        val saved = runBlocking { repository.observeAll().first().single { it.officialName == "六角ナット M8" } }
+        assertThat(saved.photoPath).isNull()
+        assertThat(saved.quantity).isEqualTo(1)
+
+        // 編集画面では「写真を撮る」が出る
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("写真なし")
+        compose.onNodeWithText("編集").performClick()
+        waitForText("写真を撮る")
+    }
+
+    @Test
+    fun dataManagementShowsBackupCsvAndAutoBackup() {
+        compose.onNodeWithContentDescription("その他").performClick()
+        compose.onNodeWithText("データの管理").performClick()
+        waitForText("品物 3件・写真 0枚")
+        waitForText("バックアップを作る")
+        waitForText("CSV を書き出す")
+        waitForText("自動バックアップ")
+        screenshot(compose.onRoot(), "11_data_management")
+    }
+
+    @Test
+    fun tagsCanBeAddedDeletedAndAssigned() {
+        // タグの管理：追加して、削除する
+        compose.onNodeWithContentDescription("その他").performClick()
+        compose.onNodeWithText("タグの管理").performClick()
+        waitForText("プラモデル")
+        compose.onNode(hasText("新しいタグ")).performTextInput("ボードゲーム")
+        compose.onNodeWithText("追加").performClick()
+        waitForText("「ボードゲーム」を追加しました")
+        screenshot(compose.onRoot(), "12_tag_management")
+        compose.onNodeWithContentDescription("「ボードゲーム」を削除").performClick()
+        waitForText("削除する")
+        compose.onNodeWithText("削除する").performClick()
+        waitForText("「ボードゲーム」を削除しました")
+        // 最初から用意したタグには削除ボタンがない
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("「小説」を削除")).fetchSemanticsNodes()).isEmpty()
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+
+        // 品物にタグを付けると、一覧の行に出る
+        compose.onNodeWithText("ナイロンナット M6").performClick()
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("編集")
+        compose.onNodeWithText("編集").performClick()
+        waitForText("品物編集")
+        compose.onNodeWithText("コミック").performScrollTo().performClick()
+        compose.onNodeWithText("保存").performClick()
+        waitForText("閉じる")
+        compose.onNodeWithText("閉じる").performClick()
+        compose.waitUntil(5_000) { runBlocking { repository.findByBarcode("4512345678906").single().tagName == "コミック" } }
+        waitForText("コミック")
+        screenshot(compose.onRoot(), "13_list_with_tag")
+    }
+
+    @Test
+    fun searchByNameAndTagWithAnd() {
+        // 「ナイロンナット」にタグ「コミック」を付けておく
+        runBlocking {
+            val comic = tagRepository.observeAll().first().single { it.name == "コミック" }.id
+            val nut = repository.findByBarcode("4512345678906").single()
+            repository.update(nut.id, io.github.gambantein.whovtmgmt.domain.model.ItemDraft.from(nut).copy(tagId = comic), null, nut.createdAt)
+        }
+        compose.onNodeWithContentDescription("検索").performClick()
+        waitForText("入力した条件をすべて満たす品物を表示します")
+        compose.onNode(hasText("商品名正式名称")).performTextInput("m6")
+        screenshot(compose.onRoot(), "14_search_sheet")
+        compose.onAllNodes(hasText("検索") and androidx.compose.ui.test.hasClickAction())[0].performClick()
+        // 「M6」を含む2件（ボルトとナット）
+        waitForTextContaining("（2件）")
+        assertThat(compose.onAllNodes(hasText("結束バンド 200mm 100本入")).fetchSemanticsNodes()).isEmpty()
+
+        // タグも指定すると AND で1件
+        compose.onNode(hasText("（2件）", substring = true)).performClick()
+        waitForText("入力した条件をすべて満たす品物を表示します")
+        // 一覧の行（背面）にも「コミック」があるので、シートの中のチップ（後ろの方）を押す
+        compose.onAllNodes(hasText("コミック") and androidx.compose.ui.test.hasClickAction()).onLast().performScrollTo().performClick()
+        compose.onAllNodes(hasText("検索") and androidx.compose.ui.test.hasClickAction())[0].performClick()
+        waitForTextContaining("（1件）")
+        assertThat(compose.onAllNodes(hasText("ステンレスボルト M6×20 六角")).fetchSemanticsNodes()).isEmpty()
+        screenshot(compose.onRoot(), "15_search_result")
+
+        // 解除すると全件に戻る
+        compose.onNodeWithContentDescription("検索を解除").performClick()
+        waitForText("結束バンド 200mm 100本入")
+    }
+
+    private fun waitForTextContaining(text: String) {
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun waitForText(text: String) {

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.gambantein.whovtmgmt.data.ItemRepository
+import io.github.gambantein.whovtmgmt.data.TagRepository
 import io.github.gambantein.whovtmgmt.data.barcode.BarcodeRepository
 import io.github.gambantein.whovtmgmt.data.barcode.StillBarcodeReader
 import io.github.gambantein.whovtmgmt.data.ocr.ProductTextRecognizer
@@ -16,6 +17,7 @@ import io.github.gambantein.whovtmgmt.domain.model.BarcodeMaster
 import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
 import io.github.gambantein.whovtmgmt.domain.model.RecognizedLine
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
+import io.github.gambantein.whovtmgmt.domain.model.Tag
 import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +78,7 @@ sealed interface FormEvent {
  * 追加・編集それぞれのネストグラフにスコープし、撮影・スキャン・文字を拾う画面と下書きを共有する。
  */
 abstract class ItemFormViewModel(
+    tagRepository: TagRepository,
     protected val itemRepository: ItemRepository,
     private val barcodeRepository: BarcodeRepository,
     protected val photoStorage: PhotoStorage,
@@ -88,6 +91,10 @@ abstract class ItemFormViewModel(
 
     private val _events = Channel<FormEvent>(Channel.BUFFERED)
     val events: Flow<FormEvent> = _events.receiveAsFlow()
+
+    /** タグの選択肢（設計書 3.10） */
+    val tags: StateFlow<List<Tag>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** メーカー名・アドレスの入力候補の元になる登録済みの値 */
     val makerCandidates: StateFlow<List<String>> = itemRepository.observeMakers()
@@ -293,12 +300,13 @@ abstract class ItemFormViewModel(
 
 @HiltViewModel
 class AddItemViewModel @Inject constructor(
+    tagRepository: TagRepository,
     itemRepository: ItemRepository,
     barcodeRepository: BarcodeRepository,
     photoStorage: PhotoStorage,
     stillBarcodeReader: StillBarcodeReader,
     textRecognizer: ProductTextRecognizer,
-) : ItemFormViewModel(itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
+) : ItemFormViewModel(tagRepository, itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
 
     /** 追加（F1・F2 共通）：入庫日＝今日、数量＝1 */
     fun start(flow: AddFlow, prefill: ScannedCode?) {
@@ -319,12 +327,13 @@ class AddItemViewModel @Inject constructor(
 
 @HiltViewModel
 class EditItemViewModel @Inject constructor(
+    tagRepository: TagRepository,
     itemRepository: ItemRepository,
     barcodeRepository: BarcodeRepository,
     photoStorage: PhotoStorage,
     stillBarcodeReader: StillBarcodeReader,
     textRecognizer: ProductTextRecognizer,
-) : ItemFormViewModel(itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
+) : ItemFormViewModel(tagRepository, itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
     private var itemId: Long = 0
     private var createdAt: Long = 0
     private var started = false

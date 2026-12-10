@@ -77,6 +77,25 @@ class PhotoStorage @Inject constructor(@ApplicationContext private val context: 
         }
     }
 
+    /** 写真のファイル（DB に保存した相対パス photos/xxx.jpg から） */
+    fun photoFile(relativePath: String): File = File(context.filesDir, relativePath)
+
+    /**
+     * 復元（F16）：photos/ の中身を [sourceDir] の写真で置き換える。
+     * DB の置き換えが成功してから呼ぶ。
+     */
+    suspend fun replaceAll(sourceDir: File) = withContext(Dispatchers.IO) {
+        photosDir.mkdirs()
+        photosDir.listFiles()?.forEach { it.delete() }
+        sourceDir.listFiles()?.forEach { file ->
+            val target = File(photosDir, file.name)
+            if (!file.renameTo(target)) {
+                file.copyTo(target, overwrite = true)
+                file.delete()
+            }
+        }
+    }
+
     private fun decodeScaled(file: File, maxEdge: Int): Bitmap? {
         if (!file.exists()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
