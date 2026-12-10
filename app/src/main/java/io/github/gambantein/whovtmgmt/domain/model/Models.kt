@@ -1,0 +1,110 @@
+package io.github.gambantein.whovtmgmt.domain.model
+
+import java.time.LocalDate
+
+/** 品物（設計書 3.1） */
+data class Item(
+    val id: Long,
+    val officialName: String,
+    val shortName: String,
+    val maker: String,
+    val inboundDate: LocalDate?,
+    val outboundDate: LocalDate?,
+    val quantity: Int,
+    val address: String,
+    val note: String,
+    val photoPath: String?,
+    val barcode: String,
+    val barcodeFormat: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+/** 一覧のソート項目（設計書 3.5） */
+enum class SortKey { OFFICIAL_NAME, SHORT_NAME, MAKER, OUTBOUND_DATE, INBOUND_DATE }
+
+/** 一覧の行に表示できる項目（設計書 3.5） */
+enum class Column { OFFICIAL_NAME, SHORT_NAME, MAKER, OUTBOUND_DATE, INBOUND_DATE }
+
+data class ListSettings(
+    val sortKey: SortKey = SortKey.OFFICIAL_NAME,
+    val ascending: Boolean = true,
+    val visibleColumns: Set<Column> = Column.entries.toSet(),
+)
+
+/** バーコード種別（設計書 3.6）。DB には name を保存する */
+enum class BarcodeFormat { JAN, QR }
+
+/** 正規化済みのバーコード */
+data class ScannedCode(val value: String, val format: BarcodeFormat)
+
+/** バーコード台帳の1件 */
+data class BarcodeMaster(
+    val barcode: String,
+    val format: BarcodeFormat,
+    val officialName: String,
+    val shortName: String,
+    val maker: String,
+)
+
+/** 画像上の位置（ピクセル） */
+data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/** 写真から読み取った1行（設計書 7章） */
+data class RecognizedLine(val text: String, val box: Box)
+
+/** 写真の文字・台帳の値を入れる先 */
+enum class TextTarget { OFFICIAL_NAME, SHORT_NAME, MAKER }
+
+/** 追加フロー（設計書 7章） */
+enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
+
+/** 追加・編集の下書き（設計書 7章） */
+data class ItemDraft(
+    val officialName: String = "",
+    val shortName: String = "",
+    val maker: String = "",
+    val inboundDate: LocalDate? = null,
+    val outboundDate: LocalDate? = null,
+    val quantity: Int = 0,
+    val address: String = "",
+    val note: String = "",
+    val photoPath: String? = null,
+    val photoTempPath: String? = null,
+    val barcode: String = "",
+    val barcodeFormat: String = "",
+) {
+    fun text(target: TextTarget): String = when (target) {
+        TextTarget.OFFICIAL_NAME -> officialName
+        TextTarget.SHORT_NAME -> shortName
+        TextTarget.MAKER -> maker
+    }
+
+    fun withText(target: TextTarget, value: String): ItemDraft = when (target) {
+        TextTarget.OFFICIAL_NAME -> copy(officialName = value)
+        TextTarget.SHORT_NAME -> copy(shortName = value)
+        TextTarget.MAKER -> copy(maker = value)
+    }
+
+    /** 表示・読み取りに使う写真（未確定の写真を優先） */
+    val currentPhoto: String? get() = photoTempPath ?: photoPath
+
+    companion object {
+        /** 追加（F1・F2 共通）の初期値 */
+        fun newDefault(today: LocalDate) = ItemDraft(inboundDate = today, quantity = 1)
+
+        fun from(item: Item) = ItemDraft(
+            officialName = item.officialName,
+            shortName = item.shortName,
+            maker = item.maker,
+            inboundDate = item.inboundDate,
+            outboundDate = item.outboundDate,
+            quantity = item.quantity,
+            address = item.address,
+            note = item.note,
+            photoPath = item.photoPath,
+            barcode = item.barcode,
+            barcodeFormat = item.barcodeFormat,
+        )
+    }
+}
