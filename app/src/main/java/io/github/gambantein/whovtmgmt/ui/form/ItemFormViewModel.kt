@@ -20,9 +20,11 @@ import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -86,6 +88,12 @@ abstract class ItemFormViewModel(
 
     private val _events = Channel<FormEvent>(Channel.BUFFERED)
     val events: Flow<FormEvent> = _events.receiveAsFlow()
+
+    /** メーカー名・アドレスの入力候補の元になる登録済みの値 */
+    val makerCandidates: StateFlow<List<String>> = itemRepository.observeMakers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val addressCandidates: StateFlow<List<String>> = itemRepository.observeAddresses()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     protected var initialDraft: ItemDraft = ItemDraft()
     private var lastMaster: BarcodeMaster? = null

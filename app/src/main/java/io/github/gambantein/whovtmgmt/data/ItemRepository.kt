@@ -34,6 +34,10 @@ class ItemRepository @Inject constructor(
 
     suspend fun allPhotoPaths(): List<String> = itemDao.allPhotoPaths()
 
+    fun observeMakers(): Flow<List<String>> = itemDao.observeMakers()
+
+    fun observeAddresses(): Flow<List<String>> = itemDao.observeAddresses()
+
     /** 登録。バーコードがあれば同じトランザクションで台帳も更新する（設計書 6.4） */
     suspend fun insert(draft: ItemDraft, photoPath: String?): Long {
         val now = clock.millis()

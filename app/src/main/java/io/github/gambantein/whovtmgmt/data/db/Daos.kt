@@ -27,6 +27,18 @@ interface ItemDao {
     @Query("SELECT photo_path FROM items WHERE photo_path IS NOT NULL")
     suspend fun allPhotoPaths(): List<String>
 
+    /** 入力候補：登録済みのメーカー名（削除した品物の分もバーコード台帳から拾う） */
+    @Query(
+        """SELECT maker FROM items WHERE maker != ''
+           UNION SELECT maker FROM barcode_master WHERE maker != ''
+           ORDER BY maker""",
+    )
+    fun observeMakers(): Flow<List<String>>
+
+    /** 入力候補：登録済みのアドレス */
+    @Query("SELECT DISTINCT address FROM items WHERE address != '' ORDER BY address")
+    fun observeAddresses(): Flow<List<String>>
+
     @Insert
     suspend fun insert(item: ItemEntity): Long
 

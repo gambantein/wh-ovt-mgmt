@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -182,6 +183,29 @@ class AppFlowTest {
         compose.onNodeWithText("撮影して保存").performClick()
         waitForText("商品名正式名称を入力してください")
         screenshot(compose.onRoot(), "08_add_form_validation")
+    }
+
+    @Test
+    fun makerAndAddressSuggestRegisteredValues() {
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+
+        // メーカー名：「佐藤」と打つと「佐藤工業」が候補に出て、選ぶと入る
+        compose.onNode(hasText("メーカー名")).performTextInput("佐藤")
+        waitForText("佐藤工業")
+        screenshot(compose.onRoot(), "09_maker_suggestion")
+        compose.onNodeWithText("佐藤工業").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("メーカー名") and hasText("佐藤工業")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // アドレス：全角で「Ａ－０１」と打っても候補が出る
+        compose.onNode(hasText("アドレス")).performTextInput("Ａ－０１")
+        waitForText("A-01-03")
+        waitForText("A-01-04")
+        assertThat(compose.onAllNodes(hasText("C-01-01")).fetchSemanticsNodes()).isEmpty()
     }
 
     private fun waitForText(text: String) {

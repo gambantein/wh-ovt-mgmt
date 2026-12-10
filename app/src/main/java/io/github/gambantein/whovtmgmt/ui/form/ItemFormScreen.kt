@@ -2,6 +2,7 @@ package io.github.gambantein.whovtmgmt.ui.form
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -53,6 +55,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
@@ -66,16 +69,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.gambantein.whovtmgmt.R
+import io.github.gambantein.whovtmgmt.domain.Suggestions
 import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import io.github.gambantein.whovtmgmt.ui.common.display
 import io.github.gambantein.whovtmgmt.ui.common.labelRes
@@ -102,6 +108,8 @@ fun ItemFormScreen(
     onRetake: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val makerCandidates by viewModel.makerCandidates.collectAsStateWithLifecycle()
+    val addressCandidates by viewModel.addressCandidates.collectAsStateWithLifecycle()
     val draft = state.draft
     val resources = LocalResources.current
     val snackbar = remember { SnackbarHostState() }
@@ -243,13 +251,13 @@ fun ItemFormScreen(
                 value = draft.maker,
                 autofilled = TextTarget.MAKER in state.autofilled,
                 onChange = { viewModel.updateText(TextTarget.MAKER, it) },
+                candidates = makerCandidates,
             )
-            OutlinedTextField(
+            SuggestTextField(
                 value = draft.address,
-                onValueChange = { v -> viewModel.updateDraft { it.copy(address = v) } },
+                onValueChange = { v -> viewModel.updateDraft { it.copy(address = v.take(50)) } },
+                candidates = addressCandidates,
                 label = { Text(stringResource(R.string.field_address)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
             )
             DateBox(
                 label = stringResource(R.string.field_inbound_date),
@@ -407,6 +415,7 @@ private fun NameField(
     onChange: (String) -> Unit,
     required: Boolean = false,
     isError: Boolean = false,
+    candidates: List<String> = emptyList(),
 ) {
     val label = stringResource(target.labelRes())
     // 台帳・写真から入れた欄は色を変えて示す
@@ -424,9 +433,10 @@ private fun NameField(
         TextTarget.SHORT_NAME -> 50
         TextTarget.MAKER -> 100
     }
-    OutlinedTextField(
+    SuggestTextField(
         value = value,
         onValueChange = { onChange(it.take(maxLength)) },
+        candidates = candidates,
         label = { Text(if (required) stringResource(R.string.required_label, label) else label) },
         isError = isError,
         supportingText = if (isError) {
@@ -434,10 +444,67 @@ private fun NameField(
         } else {
             null
         },
-        singleLine = true,
         colors = colors,
-        modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/**
+ * 入力候補つきのテキスト欄（設計書 5.5）。
+ * 文字を打つと、登録済みの値から候補を欄のすぐ下に出す。候補をタップするとその値が入る。
+ */
+@Composable
+private fun SuggestTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    candidates: List<String>,
+    label: @Composable () -> Unit,
+    isError: Boolean = false,
+    supportingText: (@Composable () -> Unit)? = null,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+) {
+    var typing by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val suggestions = remember(value, candidates) { Suggestions.filter(candidates, value) }
+    Column(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                typing = true
+                onValueChange(it)
+            },
+            label = label,
+            isError = isError,
+            supportingText = supportingText,
+            singleLine = true,
+            colors = colors,
+            modifier = Modifier.fillMaxWidth().onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused) typing = false
+            },
+        )
+        if (typing && focused && suggestions.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) {
+                suggestions.forEach { suggestion ->
+                    Text(
+                        suggestion,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) {
+                                onValueChange(suggestion)
+                                typing = false
+                            }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
