@@ -53,7 +53,9 @@
 ### 3.1 単体テスト（PC）
 
 **Android Studio から**
-1. 左の Project ビューで `app/src/test/java` を右クリックし、「Run 'Tests in java'」を選ぶ。
+1. 左のツリーの表示によって、右クリックする場所が違う。
+   - 「Project」表示：`app/src/test/java` を右クリックし、「Run 'Tests in 'java''」を選ぶ。
+   - 「Android」表示：`app` → `java` → `io.github.gambantein.whovtmgmt (test)` を右クリックし、「Run 'Tests in 'whovtmgmt''」を選ぶ。
 2. 1つのファイルや関数だけを流すときは、エディタの行番号の横の ▶ を押す。
 
 **ターミナルから**（Windows では `gradlew.bat`）
@@ -85,8 +87,18 @@
 ### 3.2 実機テスト（DB）
 
 **Android Studio から**
-1. 実機をつなぐか、「Tools → Device Manager」でエミュレータを起動する。
-2. `app/src/androidTest/java` を右クリックし、「Run 'Tests in java'」を選ぶ。
+
+実機で動かすテスト（Instrumented Test）は、**フォルダ単位では実行できない**（実行できるのはモジュール・パッケージ・クラス・メソッド単位）。そのため `app/src/androidTest/java` フォルダを右クリックしても「Run」は出ない。次のどれかで実行する。
+
+1. 実機をつなぐか、「Tools → Device Manager」でエミュレータを起動し、上のツールバーでその端末を選ぶ。
+2. 次のどれかで実行する。
+   - **パッケージを右クリック**：「Project」表示なら `app/src/androidTest/java` の下の `io.github.gambantein.whovtmgmt`、「Android」表示なら `app` → `java` → `io.github.gambantein.whovtmgmt (androidTest)` を右クリックし、「Run 'Tests in 'whovtmgmt''」を選ぶ。
+   - **クラスから**：`ItemDaoTest.kt` を開き、クラス名の横の ▶ を押す。
+   - **Gradle パネルから**：右端の Gradle →「app」→「Tasks」→「verification」→「connectedDebugAndroidTest」をダブルクリックする。
+
+パッケージを右クリックしてもメニューに出ないときは、次を確かめる。
+- Gradle の同期が終わっている（「File → Sync Project with Gradle Files」）。終わっていれば `androidTest/java` のフォルダが緑色になる。
+- 「Build Variants」で `debug` が選ばれている（実機テストは debug でだけ作られる）。
 
 **ターミナルから**
 
