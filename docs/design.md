@@ -1,0 +1,529 @@
+# 倉庫在庫管理アプリ（wh-ovt-mgmt）設計書
+
+- 版数: 0.1（初版ドラフト）
+- 作成日: 2026-12-10
+- 対象: Android スマートフォン / タブレット
+
+---
+
+## 1. 概要
+
+倉庫内の品物を写真付きで登録し、一覧・詳細表示、入庫・出庫による数量管理を行う Android アプリ。
+データは端末内に保存する（オフラインで完結。サーバー連携は初版の対象外）。
+
+### 1.1 機能一覧
+
+| No | 機能 | 概要 |
+|----|------|------|
+| F1 | 品物追加（写真先行） | 撮影 → 管理項目入力 → 保存。入庫日=当日、数量=1 を自動入力 |
+| F2 | 品物追加（入力先行） | 管理項目入力 → 撮影 → 保存 |
+| F3 | 一覧表示 | 品物をリスト表示 |
+| F4 | ソート | 商品名正式名称 / 商品名略称 / メーカー名 / 出庫日 / 入庫日 で並べ替え |
+| F5 | 表示項目設定 | 一覧の各行に表示する項目（上記5項目）を個別に ON/OFF |
+| F6 | 行選択 | 各行先頭のチェックボックスで単一選択（別行を選ぶと前の選択は解除） |
+| F7 | 詳細表示 | 行を選択して「詳細」ボタン → 写真を含む全項目を詳細ダイアログに表示 |
+| F8 | 入庫 | 詳細ダイアログの「入庫」で数量+1、入庫日=当日 |
+| F9 | 出庫 | 詳細ダイアログの「出庫」で数量−1、出庫日=当日 |
+
+---
+
+## 2. 技術選定
+
+| 区分 | 採用技術 | 理由 |
+|------|----------|------|
+| 言語 | Kotlin | Android 標準 |
+| UI | Jetpack Compose + Material 3 | 宣言的UIで一覧・ダイアログ・状態管理が簡潔 |
+| アーキテクチャ | MVVM + 単方向データフロー（UDF） | Google 推奨構成。テスト容易 |
+| 画面遷移 | Navigation Compose（Single Activity） | 追加フローをネストグラフで管理 |
+| DB | Room（SQLite） | 型安全・Flow で変更を自動反映 |
+| 設定保存 | DataStore（Preferences） | ソート条件・表示項目設定の永続化 |
+| カメラ | CameraX | アプリ内で撮影〜入力を途切れなく行える。端末差を吸収 |
+| 画像表示 | Coil | Compose 対応、縮小デコード・キャッシュ |
+| DI | Hilt | ViewModel / Repository の依存注入 |
+| 日付 | `java.time.LocalDate` | minSdk 26 以上で標準利用可 |
+| ビルド | Gradle Kotlin DSL + Version Catalog | |
+
+- **minSdk: 26（Android 8.0）**、compileSdk / targetSdk: 開発時点の最新安定版
+- 必要な権限: `CAMERA` のみ（写真はアプリ専用領域に保存するためストレージ権限は不要）
+
+> 代替案: カメラは `ActivityResultContracts.TakePicture`（端末標準カメラアプリ呼び出し）でも実装可能。実装は簡単になるが、端末ごとに撮影画面の操作が異なる・フロー復帰時の状態保持が煩雑になるため、CameraX を推奨する。
+
+---
+
+## 3. データ設計
+
+### 3.1 管理項目
+
+| 項目 | 物理名 | 型 | 必須 | 備考 |
+|------|--------|----|------|------|
+| ID | `id` | Long | ○ | 自動採番（主キー） |
+| 商品名正式名称 | `official_name` | String | ○ | 1〜200文字 |
+| 商品名略称 | `short_name` | String | | 0〜50文字 |
+| メーカー名 | `maker` | String | | 0〜100文字 |
+| 入庫日 | `inbound_date` | LocalDate? | | 最終入庫日。DB は epochDay(Long) で保存 |
+| 出庫日 | `outbound_date` | LocalDate? | | 最終出庫日。未出庫なら null |
+| 数量 | `quantity` | Int | ○ | 0 以上の整数 |
+| アドレス | `address` | String | | 倉庫内の位置（例: `A-01-03`） |
+| 備考 | `note` | String | | 複数行、0〜1000文字 |
+| 商品写真 | `photo_path` | String? | | アプリ専用領域内の相対パス |
+| 作成日時 | `created_at` | Long | ○ | epochMillis（内部管理用） |
+| 更新日時 | `updated_at` | Long | ○ | epochMillis（内部管理用） |
+
+- 「入庫日」「出庫日」は**最後に入庫／出庫した日**を保持する（要件どおり）。
+- 文字列項目は未入力時に null ではなく空文字 `""` で統一し、表示時は「—」とする（日付の null も同様）。
+
+### 3.2 Room エンティティ
+
+```kotlin
+@Entity(tableName = "items")
+data class ItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "official_name") val officialName: String,
+    @ColumnInfo(name = "short_name") val shortName: String = "",
+    val maker: String = "",
+    @ColumnInfo(name = "inbound_date") val inboundDate: LocalDate? = null,
+    @ColumnInfo(name = "outbound_date") val outboundDate: LocalDate? = null,
+    val quantity: Int = 0,
+    val address: String = "",
+    val note: String = "",
+    @ColumnInfo(name = "photo_path") val photoPath: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+```
+
+`LocalDate` ⇔ `Long(epochDay)` の `TypeConverter` を用意する。
+
+### 3.3 DAO
+
+```kotlin
+@Dao
+interface ItemDao {
+    @Query("SELECT * FROM items")
+    fun observeAll(): Flow<List<ItemEntity>>
+
+    @Query("SELECT * FROM items WHERE id = :id")
+    fun observeById(id: Long): Flow<ItemEntity?>
+
+    @Insert
+    suspend fun insert(item: ItemEntity): Long
+
+    // 入庫：数量+1 と入庫日更新を1文で原子的に実行（連打・競合対策）
+    @Query("""UPDATE items SET quantity = quantity + 1,
+              inbound_date = :today, updated_at = :now WHERE id = :id""")
+    suspend fun stockIn(id: Long, today: LocalDate, now: Long): Int
+
+    // 出庫：数量が1以上のときのみ減算。更新件数0なら在庫不足
+    @Query("""UPDATE items SET quantity = quantity - 1,
+              outbound_date = :today, updated_at = :now
+              WHERE id = :id AND quantity > 0""")
+    suspend fun stockOut(id: Long, today: LocalDate, now: Long): Int
+}
+```
+
+### 3.4 写真の保存
+
+| 項目 | 方針 |
+|------|------|
+| 保存先 | `context.filesDir/photos/{UUID}.jpg`（アプリ専用領域。他アプリから見えない） |
+| 一時保存 | 撮影直後は `cacheDir/capture/{UUID}.jpg` に保存し、品物の保存確定時に `photos/` へ移動 |
+| サイズ | 長辺 1920px に縮小、JPEG 品質 85（1枚あたり数百KB程度） |
+| 向き | EXIF の回転情報を反映してから保存 |
+| DB | `photos/{UUID}.jpg` の相対パスのみ保存 |
+| 後始末 | アプリ起動時に `cacheDir/capture/` の残骸を削除 |
+
+### 3.5 表示設定（DataStore）
+
+| キー | 型 | 既定値 |
+|------|----|--------|
+| `sort_key` | enum（OFFICIAL_NAME / SHORT_NAME / MAKER / OUTBOUND_DATE / INBOUND_DATE） | OFFICIAL_NAME |
+| `sort_ascending` | Boolean | true |
+| `show_official_name` | Boolean | true |
+| `show_short_name` | Boolean | true |
+| `show_maker` | Boolean | true |
+| `show_outbound_date` | Boolean | true |
+| `show_inbound_date` | Boolean | true |
+
+アプリを再起動しても前回のソート・表示設定を維持する。
+
+---
+
+## 4. アーキテクチャ
+
+### 4.1 レイヤー構成
+
+```mermaid
+flowchart TB
+  subgraph UI層
+    S1[ItemListScreen] --> VM1[ItemListViewModel]
+    S2[CameraScreen] --> VM2[AddItemViewModel]
+    S3[ItemFormScreen] --> VM2
+    S4[ItemDetailDialog] --> VM3[ItemDetailViewModel]
+  end
+  subgraph Data層
+    R1[ItemRepository]
+    R2[PhotoStorage]
+    R3[ListSettingsRepository]
+  end
+  VM1 --> R1
+  VM1 --> R3
+  VM2 --> R1
+  VM2 --> R2
+  VM3 --> R1
+  R1 --> DB[(Room: items)]
+  R2 --> FS[(filesDir/photos)]
+  R3 --> DS[(DataStore)]
+```
+
+- `AddItemViewModel` は追加フロー用ネストグラフ（`add_item`）にスコープし、撮影画面と入力画面で同じ「下書き（ItemDraft）」を共有する。
+- 画面回転・プロセス再生成に備え、選択行IDや下書きは `SavedStateHandle` に保持する。
+
+### 4.2 パッケージ構成（案）
+
+```
+app/src/main/java/<package>/
+├── MainActivity.kt
+├── WarehouseApp.kt               // @HiltAndroidApp
+├── navigation/AppNavHost.kt
+├── data/
+│   ├── db/  (AppDatabase, ItemDao, ItemEntity, Converters)
+│   ├── photo/PhotoStorage.kt
+│   ├── settings/ListSettingsRepository.kt
+│   └── ItemRepository.kt
+├── domain/model/ (Item, SortKey, ListSettings, ItemDraft)
+├── ui/
+│   ├── list/   (ItemListScreen, ItemListViewModel, ItemRow, DisplaySettingsSheet)
+│   ├── add/    (CameraScreen, ItemFormScreen, AddItemViewModel)
+│   ├── detail/ (ItemDetailDialog, ItemDetailViewModel)
+│   └── theme/
+└── di/AppModule.kt
+```
+
+---
+
+## 5. 画面設計
+
+### 5.1 画面一覧・遷移
+
+| ID | 画面 | 種別 |
+|----|------|------|
+| SC-01 | 品物一覧 | 画面（起動画面） |
+| SC-02 | 表示設定 | ボトムシート |
+| SC-03 | 撮影 | 画面 |
+| SC-04 | 品物登録（入力フォーム） | 画面 |
+| SC-05 | 詳細 | ダイアログ |
+| SC-06 | 写真拡大 | 全画面ダイアログ（任意機能） |
+
+```mermaid
+flowchart LR
+  L[SC-01 一覧] -- 表示設定アイコン --> ST[SC-02 表示設定]
+  L -- 追加: 撮影から --> C1[SC-03 撮影]
+  C1 -- 撮影確定 --> F1[SC-04 入力]
+  F1 -- 保存 --> L
+  L -- 追加: 入力から --> F2[SC-04 入力]
+  F2 -- 撮影して保存 --> C2[SC-03 撮影]
+  C2 -- 撮影確定=保存 --> L
+  L -- 行選択+詳細 --> D[SC-05 詳細]
+  D -- 閉じる --> L
+  D -- 写真タップ --> Z[SC-06 写真拡大]
+```
+
+### 5.2 SC-01 品物一覧
+
+```
+┌──────────────────────────────────────┐
+│ 在庫一覧               [⇅ソート] [⚙表示] │  ← TopAppBar
+├──────────────────────────────────────┤
+│ ☐ ステンレスボルト M6×20 六角         │
+│    SUSボルトM6 | 山田製作所           │
+│    入庫 2026/12/01  出庫 2026/12/08   │
+├──────────────────────────────────────┤
+│ ☑ ナイロンナット M6                   │  ← 選択中（背景も強調）
+│    ナイロンN | 佐藤工業                │
+│    入庫 2026/11/20  出庫 —            │
+├──────────────────────────────────────┤
+│ ☐ ...                                │
+│                                      │
+│                              [ + ]   │  ← FAB（追加）
+├──────────────────────────────────────┤
+│              [ 詳細 ]                 │  ← 下部固定ボタン
+└──────────────────────────────────────┘
+```
+
+**行の表示**
+- 表示 ON の項目のみを表示する。OFF の項目は行から詰めて非表示。
+- 長い文字列は1行で省略（…）表示。
+- 日付は `yyyy/MM/dd`、未設定は「—」。
+
+**選択（チェックボックス）**
+- 見た目はチェックボックスだが、動作は単一選択。
+- 未選択の行をタップ → その行を選択し、以前の選択は解除。
+- 選択中の行のチェックをタップ → 選択解除（未選択状態に戻れるようにする）。
+- 行本体のタップでも同じ選択動作とする（チェックボックスは小さく押しにくいため）。
+- 状態は ViewModel の `selectedItemId: Long?` 1つで管理するため、複数選択は構造上発生しない。
+
+**「詳細」ボタン**
+- 未選択時は無効（グレーアウト）。選択時のみ有効。
+- 押下で SC-05 詳細ダイアログを開く。
+
+**ソート（⇅ メニュー）**
+- 項目: 商品名正式名称 / 商品名略称 / メーカー名 / 出庫日 / 入庫日
+- 現在のソート項目を選ぶと昇順⇔降順を切替。別項目を選ぶとその項目の昇順。
+- 現在のソート項目と方向（▲▼）をメニュー上に表示。
+- 文字列は `java.text.Collator(Locale.JAPANESE)` で比較（ひらがな/カタカナ/英数の並びを自然にするため）。
+- 日付が未設定（null）の行は、昇順・降順とも末尾に配置。
+- 同値の場合は商品名正式名称 → ID の順で二次ソート（並びを安定させる）。
+- データ件数は数千件程度を想定し、ソートは ViewModel 内（メモリ上）で行う。
+
+**追加（FAB）**
+- タップで2択メニューを表示: 「📷 撮影から追加」（F1）/「✏ 入力から追加」（F2）
+
+### 5.3 SC-02 表示設定（ボトムシート）
+
+```
+┌──────────────────────────────┐
+│ 一覧に表示する項目            │
+│  [✓] 商品名正式名称           │
+│  [✓] 商品名略称               │
+│  [✓] メーカー名               │
+│  [ ] 出庫日                   │
+│  [✓] 入庫日                   │
+└──────────────────────────────┘
+```
+
+- 変更は即時に一覧へ反映し、DataStore に保存。
+- 最低1項目は表示 ON とする（最後の1つは OFF にできない）。
+
+### 5.4 SC-03 撮影
+
+```
+┌──────────────────────────────┐
+│ ←                            │
+│                              │
+│      （カメラプレビュー）       │
+│                              │
+│            ( ◉ )             │  ← シャッター
+└──────────────────────────────┘
+      ↓ 撮影後
+┌──────────────────────────────┐
+│      （撮影した写真）           │
+│  [ 撮り直す ]  [ この写真を使う ] │
+└──────────────────────────────┘
+```
+
+- 初回はカメラ権限を要求。拒否された場合は説明と「設定を開く」ボタンを表示。
+- 撮影後は確認画面を挟み、「撮り直す」「この写真を使う」を選べる。
+- フラッシュ ON/OFF/AUTO 切替（倉庫内は暗所が多いため）。
+- 「この写真を使う」押下後の動作はフローにより異なる（6章参照）。
+
+### 5.5 SC-04 品物登録（入力フォーム）
+
+```
+┌──────────────────────────────┐
+│ ← 品物登録                    │
+├──────────────────────────────┤
+│ [写真サムネイル] ※F1のみ        │
+│ 商品名正式名称 *  [          ] │
+│ 商品名略称        [          ] │
+│ メーカー名        [          ] │
+│ アドレス          [          ] │
+│ 入庫日            [2026/12/10📅]│
+│ 出庫日            [—        📅]│
+│ 数量              [ - ] 1 [ + ] │
+│ 備考              [          ] │
+│                   [          ] │
+├──────────────────────────────┤
+│ F1: [ 保存 ]                   │
+│ F2: [ 撮影して保存 ]            │
+└──────────────────────────────┘
+```
+
+- 日付は DatePicker で選択、クリアも可能。
+- 数量は数値キーボード入力 + −/＋ ボタン。0 以上の整数のみ。
+- バリデーション: 商品名正式名称が空なら保存不可（エラー表示）。
+- メーカー名・アドレスは既存登録値から入力候補（サジェスト）を表示（任意機能、入力負荷軽減）。
+- 入力途中で戻る操作をした場合は「入力内容を破棄しますか？」を確認。
+
+### 5.6 SC-05 詳細ダイアログ
+
+```
+┌──────────────────────────────┐
+│ 詳細                          │
+│ ┌──────────────────────────┐ │
+│ │      （商品写真）           │ │  ← タップで拡大
+│ └──────────────────────────┘ │
+│ 商品名正式名称  ステンレスボルト… │
+│ 商品名略称      SUSボルトM6     │
+│ メーカー名      山田製作所       │
+│ アドレス        A-01-03         │
+│ 入庫日          2026/12/01      │
+│ 出庫日          2026/12/08      │
+│ 数量            12              │
+│ 備考            ……              │
+├──────────────────────────────┤
+│ [ 入庫 ]  [ 出庫 ]   [ 閉じる ] │
+└──────────────────────────────┘
+```
+
+- 写真がない場合は「写真なし」のプレースホルダを表示。
+- 内容が長い場合はダイアログ内をスクロール（ボタン行は固定）。
+- 表示は `observeById(id)` の Flow を購読し、入庫・出庫の結果を即座に反映する。
+- **入庫**: 数量 +1、入庫日 = 当日。完了時に「入庫しました（数量: 13）」をダイアログ内に短く表示。
+- **出庫**: 数量 −1、出庫日 = 当日。数量が 0 のときは「出庫」ボタンを無効化。
+- 処理中はボタンを無効化し、連打による二重更新を防ぐ（DB 側も1文の UPDATE で原子的に処理）。
+- 「閉じる」またはダイアログ外タップ / 戻るキーで一覧へ戻る。一覧の選択状態は維持する。
+
+---
+
+## 6. 処理フロー
+
+### 6.1 F1: 写真先行の追加
+
+```mermaid
+sequenceDiagram
+  actor U as ユーザー
+  participant L as 一覧
+  participant C as 撮影
+  participant F as 入力
+  participant VM as AddItemViewModel
+  participant P as PhotoStorage
+  participant R as ItemRepository
+  U->>L: FAB → 撮影から追加
+  L->>C: 遷移
+  U->>C: 撮影 → この写真を使う
+  C->>P: cache/capture に保存
+  C->>VM: draft.photo = 一時ファイル, 入庫日=当日, 数量=1
+  VM->>F: 遷移（初期値入りフォーム）
+  U->>F: 項目入力 → 保存
+  F->>VM: save()
+  VM->>P: 一時ファイルを photos/ へ移動
+  VM->>R: insert(item)
+  VM->>L: 一覧へ戻る（新規行を選択状態にする）
+```
+
+### 6.2 F2: 入力先行の追加
+
+```mermaid
+sequenceDiagram
+  actor U as ユーザー
+  participant L as 一覧
+  participant F as 入力
+  participant C as 撮影
+  participant VM as AddItemViewModel
+  participant P as PhotoStorage
+  participant R as ItemRepository
+  U->>L: FAB → 入力から追加
+  L->>F: 遷移
+  U->>F: 項目入力 → 撮影して保存
+  F->>VM: バリデーション OK
+  VM->>C: 遷移
+  U->>C: 撮影 → この写真を使う
+  C->>P: photos/ に保存
+  C->>VM: save()
+  VM->>R: insert(item)
+  VM->>L: 一覧へ戻る（新規行を選択状態にする）
+```
+
+- 撮影画面で「戻る」を押した場合は入力フォームに戻る（入力内容は保持）。
+- 保存は DB 登録が成功した時点で確定。DB 登録に失敗した場合は移動済み写真を削除する。
+
+### 6.3 F8/F9: 入庫・出庫
+
+```
+入庫: UPDATE items SET quantity = quantity + 1, inbound_date = 今日 WHERE id = ?
+出庫: UPDATE items SET quantity = quantity - 1, outbound_date = 今日 WHERE id = ? AND quantity > 0
+      → 更新件数 0 の場合「在庫がありません」を表示
+```
+
+「今日」は端末のタイムゾーンでの `LocalDate.now()`。
+
+---
+
+## 7. 状態モデル（ViewModel）
+
+```kotlin
+// 一覧
+data class ItemListUiState(
+    val rows: List<ItemRowUi>,          // ソート済み
+    val selectedItemId: Long?,
+    val sortKey: SortKey,
+    val ascending: Boolean,
+    val visibleColumns: Set<Column>,
+    val showDetailFor: Long?,           // 詳細ダイアログ表示対象
+)
+
+// 追加フロー（撮影画面・入力画面で共有）
+data class ItemDraft(
+    val officialName: String = "",
+    val shortName: String = "",
+    val maker: String = "",
+    val inboundDate: LocalDate? = null,
+    val outboundDate: LocalDate? = null,
+    val quantity: Int = 0,
+    val address: String = "",
+    val note: String = "",
+    val photoTempPath: String? = null,
+)
+enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
+```
+
+一覧の `rows` は `combine(itemRepository.observeAll(), settingsRepository.settings)` で生成し、ソート・表示設定の変更や DB 更新に自動追従する。
+
+---
+
+## 8. 非機能要件
+
+| 区分 | 方針 |
+|------|------|
+| 性能 | 1万件で一覧の初期表示 1 秒以内、スクロールが滑らかであること（LazyColumn + key 指定） |
+| 容量 | 写真は縮小保存で 1 枚数百KB。1万件で数GB規模になる点に留意 |
+| オフライン | 全機能がオフラインで動作 |
+| 画面回転 | 回転しても選択状態・入力途中の内容・ダイアログ表示を維持 |
+| 操作性 | 手袋着用も想定し、ボタンは 48dp 以上。主要ボタンは画面下部に配置 |
+| 文言 | 文字列は `strings.xml` に集約（将来の多言語対応に備える） |
+| バックアップ | Android 自動バックアップの対象外とし、明示的なエクスポートで対応（将来） |
+
+---
+
+## 9. テスト方針
+
+| 種別 | 対象 | 手段 |
+|------|------|------|
+| 単体 | ソート（Collator・null 末尾・二次ソート）、バリデーション、単一選択ロジック | JUnit |
+| DB | 入庫・出庫 UPDATE、数量0時の出庫拒否、TypeConverter | Room in-memory DB（Instrumented） |
+| UI | 一覧の選択→詳細→入庫/出庫→閉じる、表示設定の反映、追加2フロー | Compose UI Test |
+| 手動 | 実機での撮影、暗所撮影、権限拒否時の挙動、回転 | 実機確認 |
+
+---
+
+## 10. 実装ステップ（案）
+
+1. プロジェクト雛形作成（Compose / Hilt / Room / Navigation / DataStore 導入）
+2. データ層（Entity・DAO・Repository・PhotoStorage・設定Repository）と単体テスト
+3. 一覧画面（表示・単一選択・ソート・表示設定）
+4. 詳細ダイアログ（表示・入庫・出庫）
+5. 入力フォーム
+6. 撮影画面（CameraX）と追加2フローの結合
+7. UI テスト・実機確認・仕上げ
+
+---
+
+## 11. 要確認事項
+
+要件から判断できない点。現時点では（　）内の想定で設計している。
+
+| No | 内容 | 現在の想定 |
+|----|------|-----------|
+| Q1 | 入力先行（F2）でも入庫日=当日・数量=1 を初期値にするか | 同じ初期値を入れる（変更可）にするのが自然だと考えるが、要件は F1 のみ記載のため確認したい。上記図では F2 は初期値なし |
+| Q2 | 必須項目はどれか | 商品名正式名称のみ必須 |
+| Q3 | 品物の編集・削除機能は必要か | 要件にないため初版では対象外。誤登録の修正手段がないため、少なくとも詳細ダイアログに「編集」「削除」を追加することを推奨 |
+| Q4 | F2 で撮影をキャンセルしたとき、写真なしで保存してよいか | 保存しない（入力フォームに戻る）。写真なし登録を許すなら「写真なしで保存」ボタンを追加 |
+| Q5 | 写真の撮り直し・複数枚登録は必要か | 1品物1枚、登録後の差し替えは Q3 の編集機能で対応 |
+| Q6 | 数量が 0 の品物の扱い | 一覧に残す。出庫ボタンは無効化 |
+| Q7 | 入庫・出庫の数量は常に 1 ずつか | 要件どおり 1 ずつ。まとめて入出庫したい場合は数量指定ダイアログを追加検討 |
+| Q8 | 入出庫の履歴（いつ・何個）を残す必要があるか | 残さない（最終入庫日・最終出庫日のみ）。必要なら履歴テーブルを追加 |
+| Q9 | 漢字の商品名を読み順（あいうえお順）でソートしたいか | 文字コード順に近い並びになる。読み順が必要なら「読み仮名」項目の追加が必要 |
+| Q10 | アドレスの書式（例: 棚-段-列）を決めるか | 自由入力。書式が決まっているなら入力補助・バリデーションを追加 |
+| Q11 | 検索・絞り込み機能は必要か | 対象外。件数が多い場合は商品名・アドレスでの検索を推奨 |
+| Q12 | 複数端末でのデータ共有・バックアップは必要か | 端末内のみ。必要なら CSV/ZIP エクスポート、またはクラウド同期を検討 |
+| Q13 | 入庫・出庫時に確認ダイアログは必要か | 確認なしで即時反映（誤操作時の取り消し手段を検討） |
