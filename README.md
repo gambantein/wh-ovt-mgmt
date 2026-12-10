@@ -5,6 +5,7 @@
 - 設計書: [docs/design.md](docs/design.md)
 - 画面デザイン: [docs/screen-design.pptx](docs/screen-design.pptx)
 - 検討資料: [バーコード](docs/barcode-study.md)／[写真から読み取り](docs/image-recognition-study.md)
+- テスト手順書: [docs/testing.md](docs/testing.md)（自動テストの流し方と、実機での手動テスト項目）
 
 ## 構成
 
