@@ -12,9 +12,12 @@ import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
 import io.github.gambantein.whovtmgmt.ui.list.ItemListUiState
 import io.github.gambantein.whovtmgmt.ui.list.ItemListViewModel
-import kotlinx.coroutines.flow.first
+import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.robolectric.Shadows.shadowOf
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -46,8 +49,24 @@ class ItemListViewModelTest {
         vm = ItemListViewModel(repository, settings, SavedStateHandle())
     }
 
-    private fun awaitState(predicate: (ItemListUiState) -> Boolean): ItemListUiState = runBlocking {
-        withTimeout(5_000) { vm.uiState.first { it.loaded && predicate(it) } }
+    /**
+     * テストはメインスレッドで動くので、メインスレッドを止めて待たずに
+     * メインの Looper を回しながら状態を確かめる。
+     */
+    private fun awaitState(predicate: (ItemListUiState) -> Boolean): ItemListUiState {
+        val collector = CoroutineScope(Dispatchers.Main.immediate).launch { vm.uiState.collect {} }
+        val deadline = System.currentTimeMillis() + 5_000
+        try {
+            while (true) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val state = vm.uiState.value
+                if (state.loaded && predicate(state)) return state
+                check(System.currentTimeMillis() < deadline) { "timed out: $state" }
+                Thread.sleep(20)
+            }
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test

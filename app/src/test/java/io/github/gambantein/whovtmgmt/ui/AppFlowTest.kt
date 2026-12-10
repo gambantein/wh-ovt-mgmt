@@ -6,7 +6,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -173,13 +173,15 @@ class AppFlowTest {
     @Test
     fun addFromFormRequiresOfficialName() {
         compose.onNodeWithContentDescription("追加").performClick()
-        compose.onNodeWithText("入力から追加").performClick()
+        waitForContentDescription("入力から追加")
+        screenshot(compose.onRoot(), "07_add_menu")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
         waitForText("品物登録")
         // 入庫日＝今日、数量＝1 が最初から入る
         waitForText("2026/12/10")
         compose.onNodeWithText("撮影して保存").performClick()
         waitForText("商品名正式名称を入力してください")
-        screenshot(compose.onRoot(), "07_add_form_validation")
+        screenshot(compose.onRoot(), "08_add_form_validation")
     }
 
     private fun waitForText(text: String) {

@@ -3,7 +3,7 @@ package io.github.gambantein.whovtmgmt.ui.list
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,9 +65,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -222,10 +225,14 @@ fun ItemListScreen(
                 Box(
                     Modifier.fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.4f))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { addMenu = false },
+                        // 暗幕は読み上げの対象にしない（中のボタンはそれぞれ独立して読み上げる）
+                        .pointerInput(Unit) { detectTapGestures { addMenu = false } },
                 ) {
+                    val photoLabel = stringResource(R.string.add_from_photo)
+                    val formLabel = stringResource(R.string.add_from_form)
                     Column(
-                        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
+                        // ＋ボタン（56dp）の上に並べる
+                        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 88.dp),
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -235,6 +242,8 @@ fun ItemListScreen(
                             text = { Text(stringResource(R.string.add_from_photo)) },
                             containerColor = Color.White,
                             contentColor = AppColors.Main,
+                            // 文字が読み上げ対象から外れるため、ボタン自体に名前を付ける
+                            modifier = Modifier.semantics { contentDescription = photoLabel },
                         )
                         ExtendedFloatingActionButton(
                             onClick = { addMenu = false; onAddFromForm() },
@@ -242,6 +251,8 @@ fun ItemListScreen(
                             text = { Text(stringResource(R.string.add_from_form)) },
                             containerColor = Color.White,
                             contentColor = AppColors.Main,
+                            // 文字が読み上げ対象から外れるため、ボタン自体に名前を付ける
+                            modifier = Modifier.semantics { contentDescription = formLabel },
                         )
                     }
                 }

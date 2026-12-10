@@ -28,7 +28,7 @@ JDK 17 以上と Android SDK（Platform 37.2、Build-Tools 37）が必要です�
 ./gradlew :app:testDebugUnitTest
 ```
 
-単体テストには、Robolectric でアプリの画面を動かすテスト（`ui/AppFlowTest`）が含まれ、画面の画像を `app/build/screenshots/` に保存します。
+単体テストには、Robolectric でアプリの画面を動かすテスト（`ui/AppFlowTest`）が含まれ、画面の画像を `app/build/screenshots/` に保存します。その時点の画像を [docs/screenshots](docs/screenshots) に置いています（カメラを使う画面は含みません）。
 
 DB の実機テストは、端末かエミュレータをつないで実行します。
 

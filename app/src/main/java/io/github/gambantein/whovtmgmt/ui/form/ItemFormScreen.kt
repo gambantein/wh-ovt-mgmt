@@ -251,22 +251,20 @@ fun ItemFormScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DateBox(
-                    label = stringResource(R.string.field_inbound_date),
-                    date = draft.inboundDate,
-                    onPick = { datePickerFor = DateField.INBOUND },
-                    onClear = { viewModel.updateDraft { it.copy(inboundDate = null) } },
-                    modifier = Modifier.weight(1f),
-                )
-                DateBox(
-                    label = stringResource(R.string.field_outbound_date),
-                    date = draft.outboundDate,
-                    onPick = { datePickerFor = DateField.OUTBOUND },
-                    onClear = { viewModel.updateDraft { it.copy(outboundDate = null) } },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            DateBox(
+                label = stringResource(R.string.field_inbound_date),
+                date = draft.inboundDate,
+                onPick = { datePickerFor = DateField.INBOUND },
+                onClear = { viewModel.updateDraft { it.copy(inboundDate = null) } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DateBox(
+                label = stringResource(R.string.field_outbound_date),
+                date = draft.outboundDate,
+                onPick = { datePickerFor = DateField.OUTBOUND },
+                onClear = { viewModel.updateDraft { it.copy(outboundDate = null) } },
+                modifier = Modifier.fillMaxWidth(),
+            )
             QuantityField(
                 text = quantityText,
                 onText = { raw ->

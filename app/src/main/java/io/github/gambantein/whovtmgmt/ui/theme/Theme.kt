@@ -19,6 +19,7 @@ object AppColors {
     val Sub = Color(0xFF5E7C88)         // ラベル・日付・未選択の印
     val Line = Color(0xFFA9BCC4)
     val DarkSurface = Color(0xFF17323D)
+    val SurfaceContainer = Color(0xFFF4F7F8)
 }
 
 private val LightColors = lightColorScheme(
@@ -41,6 +42,14 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = AppColors.Sub,
     outline = AppColors.Line,
     inverseSurface = AppColors.DarkSurface,
+    // メニュー・ダイアログ・ボトムシートの背景（Material 3 既定の薄紫を使わない）
+    surfaceBright = Color.White,
+    surfaceDim = AppColors.SelectedRow,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = AppColors.SurfaceContainer,
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = AppColors.SelectedRow,
 )
 
 /** 設計書 共通ルール: 画面タイトル 20sp 太字／一覧の商品名 16sp／補足 14sp */
