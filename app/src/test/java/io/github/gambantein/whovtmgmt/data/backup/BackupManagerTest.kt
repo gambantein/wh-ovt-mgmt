@@ -7,6 +7,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import io.github.gambantein.whovtmgmt.data.ItemRepository
+import io.github.gambantein.whovtmgmt.data.TagRepository
 import io.github.gambantein.whovtmgmt.data.barcode.BarcodeRepository
 import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
 import io.github.gambantein.whovtmgmt.domain.model.Column
@@ -45,6 +46,7 @@ class BackupManagerTest {
     @Inject lateinit var barcodes: BarcodeRepository
     @Inject lateinit var listSettings: ListSettingsRepository
     @Inject @ApplicationContext lateinit var context: Context
+    @Inject lateinit var tags: TagRepository
 
     private fun photo(name: String, bytes: ByteArray): String {
         val dir = File(context.filesDir, "photos").apply { mkdirs() }
@@ -168,6 +170,39 @@ class BackupManagerTest {
         assertThat(text).startsWith("﻿")
         assertThat(text).contains("\"ナイロンナット M6\"")
         assertThat(text.split("\r\n").filter { it.isNotEmpty() }).hasSize(3)
+    }
+
+    @Test
+    fun tagsAreBackedUpAndRestoredByName(): Unit = runBlocking {
+        tags.add("ボードゲーム")
+        val all = tags.observeAll().first()
+        val id = items.insert(ItemDraft(officialName = "カタン", tagId = all.single { it.name == "ボードゲーム" }.id), null)
+        val comic = all.single { it.name == "コミック" }.id
+        val id2 = items.insert(ItemDraft(officialName = "漫画1巻", tagId = comic), null)
+        val zip = exportBytes()
+
+        // 復元先ではタグの ID が変わっていても、名前で付け直される
+        tags.delete(all.single { it.name == "ボードゲーム" }.id)
+        backup.restore(ByteArrayInputStream(zip))
+        val restoredTags = tags.observeAll().first()
+        assertThat(restoredTags.map { it.name }).containsAtLeast("小説", "コミック", "CD", "DVD", "プラモデル", "雑誌", "ボードゲーム")
+        assertThat(items.getById(id)!!.tagName).isEqualTo("ボードゲーム")
+        assertThat(items.getById(id2)!!.tagName).isEqualTo("コミック")
+        assertThat(restoredTags.single { it.name == "ボードゲーム" }.builtIn).isFalse()
+    }
+
+    @Test
+    fun version1BackupWithoutTagsStillRestores(): Unit = runBlocking {
+        val v1 = entries(exportBytes()).toMutableMap().apply {
+            remove("tags.json")
+            val m = JSONObject(getValue("manifest.json").toString(Charsets.UTF_8)).put("formatVersion", 1)
+            put("manifest.json", m.toString().toByteArray())
+            put("settings.json", """{"sortKey":"MAKER","ascending":true,"visibleColumns":["OFFICIAL_NAME"]}""".toByteArray())
+        }
+        val summary = backup.restore(ByteArrayInputStream(rezip(v1)))
+        assertThat(summary.itemCount).isEqualTo(2)
+        assertThat(tags.observeAll().first().map { it.name }).containsExactly("小説", "コミック", "CD", "DVD", "プラモデル", "雑誌").inOrder()
+        assertThat(listSettings.settings.first().visibleColumns).containsExactly(Column.OFFICIAL_NAME, Column.TAG)
     }
 
     private fun rezip(entries: Map<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { out ->

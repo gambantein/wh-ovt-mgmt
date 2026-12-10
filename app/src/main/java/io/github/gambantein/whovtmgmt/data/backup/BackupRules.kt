@@ -68,7 +68,7 @@ object CsvFormat {
     private val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
 
     val HEADER = listOf(
-        "ID", "商品名正式名称", "商品名略称", "メーカー名", "入庫日", "出庫日", "数量",
+        "ID", "商品名正式名称", "商品名略称", "メーカー名", "タグ", "入庫日", "出庫日", "数量",
         "アドレス", "備考", "バーコード", "バーコード種別", "写真", "登録日時", "更新日時",
     )
 
@@ -83,6 +83,7 @@ object CsvFormat {
                         item.officialName,
                         item.shortName,
                         item.maker,
+                        item.tagName.orEmpty(),
                         item.inboundDate?.format(DATE).orEmpty(),
                         item.outboundDate?.format(DATE).orEmpty(),
                         item.quantity.toString(),

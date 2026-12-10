@@ -21,6 +21,7 @@ fun SortKey.labelRes(): Int = when (this) {
     SortKey.OFFICIAL_NAME -> R.string.column_official_name
     SortKey.SHORT_NAME -> R.string.column_short_name
     SortKey.MAKER -> R.string.column_maker
+    SortKey.TAG -> R.string.column_tag
     SortKey.OUTBOUND_DATE -> R.string.column_outbound_date
     SortKey.INBOUND_DATE -> R.string.column_inbound_date
 }
@@ -30,6 +31,7 @@ fun Column.labelRes(): Int = when (this) {
     Column.OFFICIAL_NAME -> R.string.column_official_name
     Column.SHORT_NAME -> R.string.column_short_name
     Column.MAKER -> R.string.column_maker
+    Column.TAG -> R.string.column_tag
     Column.OUTBOUND_DATE -> R.string.column_outbound_date
     Column.INBOUND_DATE -> R.string.column_inbound_date
 }

@@ -1,6 +1,7 @@
 package io.github.gambantein.whovtmgmt.data.db
 
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -8,10 +9,11 @@ import androidx.room.TypeConverter
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeMaster
 import io.github.gambantein.whovtmgmt.domain.model.Item
+import io.github.gambantein.whovtmgmt.domain.model.Tag
 import java.time.LocalDate
 
 /** 品物（設計書 3.2） */
-@Entity(tableName = "items", indices = [Index("barcode")])
+@Entity(tableName = "items", indices = [Index("barcode"), Index("tag_id")])
 data class ItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(name = "official_name") val officialName: String,
@@ -27,12 +29,41 @@ data class ItemEntity(
     @ColumnInfo(name = "barcode_format") val barcodeFormat: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    /** タグ（設計書 3.10）。タグを削除したら null に戻す */
+    @ColumnInfo(name = "tag_id") val tagId: Long? = null,
 ) {
-    fun toModel() = Item(
+    fun toModel(tagName: String? = null, tagOrder: Int? = null) = Item(
         id, officialName, shortName, maker, inboundDate, outboundDate, quantity,
         address, note, photoPath, barcode, barcodeFormat, createdAt, updatedAt,
+        tagId = tagId, tagName = tagName, tagOrder = tagOrder,
     )
 }
+
+/** 品物とタグの名前・並び順（LEFT JOIN の結果） */
+data class ItemWithTag(
+    @Embedded val item: ItemEntity,
+    @ColumnInfo(name = "tag_name") val tagName: String?,
+    @ColumnInfo(name = "tag_order") val tagOrder: Int?,
+) {
+    fun toModel() = item.toModel(tagName, tagOrder)
+}
+
+/** タグ（設計書 3.10） */
+@Entity(tableName = "tags", indices = [Index(value = ["name"], unique = true)])
+data class TagEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val builtin: Boolean = false,
+    @ColumnInfo(name = "sort_order") val sortOrder: Int,
+) {
+    fun toModel() = Tag(id, name, builtin, sortOrder)
+}
+
+/** タグごとの品物の数 */
+data class TagCount(
+    @ColumnInfo(name = "tag_id") val tagId: Long,
+    val count: Int,
+)
 
 /** バーコード台帳（設計書 3.2）。品物を削除しても残す */
 @Entity(tableName = "barcode_master")

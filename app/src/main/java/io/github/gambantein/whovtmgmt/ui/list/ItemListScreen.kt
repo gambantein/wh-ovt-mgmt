@@ -2,6 +2,9 @@ package io.github.gambantein.whovtmgmt.ui.list
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckBox
@@ -100,6 +104,7 @@ fun ItemListScreen(
     onEdit: (Long) -> Unit,
     onRegisterBarcode: (ScannedCode) -> Unit,
     onOpenDataManagement: () -> Unit = {},
+    onOpenTags: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val resources = LocalResources.current
@@ -161,6 +166,14 @@ fun ItemListScreen(
                             Icon(Icons.Filled.MoreVert, stringResource(R.string.more_cd))
                         }
                         DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tags_title)) },
+                                leadingIcon = { Icon(Icons.Filled.Sell, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    onOpenTags()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.data_title)) },
                                 leadingIcon = { Icon(Icons.Filled.Backup, null) },
@@ -343,14 +356,21 @@ private fun ItemRow(
                 if (ListColumn.MAKER in visible && item.maker.isNotBlank()) add(item.maker)
                 if (showAddress && item.address.isNotBlank()) add(item.address)
             }
-            if (middle.isNotEmpty()) {
-                Text(
-                    middle.joinToString(" ｜ "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppColors.DarkSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val tag = item.tagName?.takeIf { ListColumn.TAG in visible }
+            if (middle.isNotEmpty() || tag != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    tag?.let {
+                        TagLabel(it)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        middle.joinToString(" ｜ "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.DarkSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             val showIn = ListColumn.INBOUND_DATE in visible
             val showOut = ListColumn.OUTBOUND_DATE in visible
@@ -365,6 +385,22 @@ private fun ItemRow(
             }
         }
     }
+}
+
+/** 行に出すタグの小さな札 */
+@Composable
+private fun TagLabel(name: String) {
+    Text(
+        name,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Bold,
+        color = AppColors.Main,
+        maxLines = 1,
+        modifier = Modifier
+            .background(AppColors.SelectedRow, RoundedCornerShape(4.dp))
+            .border(1.dp, AppColors.Main, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp),
+    )
 }
 
 @Composable

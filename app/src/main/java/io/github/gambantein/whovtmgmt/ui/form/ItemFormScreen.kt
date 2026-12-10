@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -40,6 +41,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.domain.Suggestions
+import io.github.gambantein.whovtmgmt.domain.model.Tag
 import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import io.github.gambantein.whovtmgmt.ui.common.display
 import io.github.gambantein.whovtmgmt.ui.common.labelRes
@@ -106,8 +109,10 @@ fun ItemFormScreen(
     onOpenExisting: (barcode: String) -> Unit,
     onTakeAndSave: (() -> Unit)? = null,
     onRetake: (() -> Unit)? = null,
+    onEditTags: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
     val makerCandidates by viewModel.makerCandidates.collectAsStateWithLifecycle()
     val addressCandidates by viewModel.addressCandidates.collectAsStateWithLifecycle()
     val draft = state.draft
@@ -272,6 +277,12 @@ fun ItemFormScreen(
                 autofilled = TextTarget.MAKER in state.autofilled,
                 onChange = { viewModel.updateText(TextTarget.MAKER, it) },
                 candidates = makerCandidates,
+            )
+            TagSelector(
+                tags = tags,
+                selectedId = draft.tagId,
+                onSelect = { id -> viewModel.updateDraft { it.copy(tagId = id) } },
+                onEditTags = onEditTags,
             )
             SuggestTextField(
                 value = draft.address,
@@ -523,6 +534,30 @@ private fun SuggestTextField(
                     )
                 }
             }
+        }
+    }
+}
+
+/** タグ（設計書 3.10）。1つだけ選べる。選んだタグをもう一度押すとタグなしに戻る */
+@Composable
+private fun TagSelector(tags: List<Tag>, selectedId: Long?, onSelect: (Long?) -> Unit, onEditTags: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.field_tag), style = MaterialTheme.typography.bodyMedium, color = AppColors.Sub)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tags.forEach { tag ->
+                FilterChip(
+                    selected = tag.id == selectedId,
+                    onClick = { onSelect(if (tag.id == selectedId) null else tag.id) },
+                    label = { Text(tag.name) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+            AssistChip(
+                onClick = onEditTags,
+                label = { Text(stringResource(R.string.edit_tags)) },
+                leadingIcon = { Icon(Icons.Filled.Sell, null, Modifier.size(18.dp)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
         }
     }
 }

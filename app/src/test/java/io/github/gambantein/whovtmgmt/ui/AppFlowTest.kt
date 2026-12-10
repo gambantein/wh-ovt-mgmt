@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.google.common.truth.Truth.assertThat
@@ -240,6 +241,39 @@ class AppFlowTest {
         waitForText("CSV を書き出す")
         waitForText("自動バックアップ")
         screenshot(compose.onRoot(), "11_data_management")
+    }
+
+    @Test
+    fun tagsCanBeAddedDeletedAndAssigned() {
+        // タグの管理：追加して、削除する
+        compose.onNodeWithContentDescription("その他").performClick()
+        compose.onNodeWithText("タグの管理").performClick()
+        waitForText("プラモデル")
+        compose.onNode(hasText("新しいタグ")).performTextInput("ボードゲーム")
+        compose.onNodeWithText("追加").performClick()
+        waitForText("「ボードゲーム」を追加しました")
+        screenshot(compose.onRoot(), "12_tag_management")
+        compose.onNodeWithContentDescription("「ボードゲーム」を削除").performClick()
+        waitForText("削除する")
+        compose.onNodeWithText("削除する").performClick()
+        waitForText("「ボードゲーム」を削除しました")
+        // 最初から用意したタグには削除ボタンがない
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("「小説」を削除")).fetchSemanticsNodes()).isEmpty()
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+
+        // 品物にタグを付けると、一覧の行に出る
+        compose.onNodeWithText("ナイロンナット M6").performClick()
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("編集")
+        compose.onNodeWithText("編集").performClick()
+        waitForText("品物編集")
+        compose.onNodeWithText("コミック").performScrollTo().performClick()
+        compose.onNodeWithText("保存").performClick()
+        waitForText("閉じる")
+        compose.onNodeWithText("閉じる").performClick()
+        compose.waitUntil(5_000) { runBlocking { repository.findByBarcode("4512345678906").single().tagName == "コミック" } }
+        waitForText("コミック")
+        screenshot(compose.onRoot(), "13_list_with_tag")
     }
 
     private fun waitForText(text: String) {

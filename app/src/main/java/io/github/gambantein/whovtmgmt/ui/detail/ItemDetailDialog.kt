@@ -188,6 +188,7 @@ private fun DetailFields(item: Item) {
         R.string.column_official_name to item.officialName.orDash(),
         R.string.column_short_name to item.shortName.orDash(),
         R.string.column_maker to item.maker.orDash(),
+        R.string.field_tag to (item.tagName ?: "—"),
         R.string.field_address to item.address.orDash(),
         R.string.field_inbound_date to item.inboundDate.display(),
         R.string.field_outbound_date to item.outboundDate.display(),

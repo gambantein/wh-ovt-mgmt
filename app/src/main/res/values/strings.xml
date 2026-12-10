@@ -21,6 +21,7 @@
     <string name="column_official_name">商品名正式名称</string>
     <string name="column_short_name">商品名略称</string>
     <string name="column_maker">メーカー名</string>
+    <string name="column_tag">タグ</string>
     <string name="column_outbound_date">出庫日</string>
     <string name="column_inbound_date">入庫日</string>
     <string name="display_settings_title">一覧に表示する項目</string>
@@ -181,4 +182,23 @@
     <string name="processing_backup">バックアップしています…</string>
     <string name="processing_restore">復元しています…</string>
     <string name="processing_csv">書き出しています…</string>
+
+    <!-- タグ（設計書 3.10・SC-12） -->
+    <string name="field_tag">タグ</string>
+    <string name="edit_tags">タグを編集</string>
+    <string name="tags_title">タグの管理</string>
+    <string name="tags_desc">品物の分類に使うタグです。最初から用意したタグ（🔒）は削除できません</string>
+    <string name="tag_new_label">新しいタグ</string>
+    <string name="tag_add">追加</string>
+    <string name="tag_usage">%1$d件</string>
+    <string name="tag_builtin_cd">最初から用意したタグ（削除できません）</string>
+    <string name="tag_delete_cd">「%1$s」を削除</string>
+    <string name="tag_added">「%1$s」を追加しました</string>
+    <string name="tag_error_blank">タグの名前を入力してください</string>
+    <string name="tag_error_too_long">タグの名前は20文字までです</string>
+    <string name="tag_error_duplicate">同じ名前のタグがあります</string>
+    <string name="tag_delete_title">タグの削除</string>
+    <string name="tag_delete_message">「%1$s」を削除しますか？</string>
+    <string name="tag_delete_message_used">「%1$s」を削除しますか？\nこのタグの品物 %2$d件はタグなしになります。</string>
+    <string name="tag_deleted">「%1$s」を削除しました</string>
 </resources>

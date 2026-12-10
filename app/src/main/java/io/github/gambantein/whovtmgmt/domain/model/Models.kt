@@ -18,13 +18,27 @@ data class Item(
     val barcodeFormat: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val tagId: Long? = null,
+    /** タグの名前（タグなしは null） */
+    val tagName: String? = null,
+    /** タグの並び順（タグでソートするときに使う） */
+    val tagOrder: Int? = null,
 )
 
+/** タグ（設計書 3.10）。最初から用意したもの（builtIn）は削除できない */
+data class Tag(val id: Long, val name: String, val builtIn: Boolean, val sortOrder: Int) {
+    companion object {
+        /** 最初から用意するタグ（この順に並べる） */
+        val BUILT_IN = listOf("小説", "コミック", "CD", "DVD", "プラモデル", "雑誌")
+        const val MAX_NAME_LENGTH = 20
+    }
+}
+
 /** 一覧のソート項目（設計書 3.5） */
-enum class SortKey { OFFICIAL_NAME, SHORT_NAME, MAKER, OUTBOUND_DATE, INBOUND_DATE }
+enum class SortKey { OFFICIAL_NAME, SHORT_NAME, MAKER, TAG, OUTBOUND_DATE, INBOUND_DATE }
 
 /** 一覧の行に表示できる項目（設計書 3.5） */
-enum class Column { OFFICIAL_NAME, SHORT_NAME, MAKER, OUTBOUND_DATE, INBOUND_DATE }
+enum class Column { OFFICIAL_NAME, SHORT_NAME, MAKER, TAG, OUTBOUND_DATE, INBOUND_DATE }
 
 data class ListSettings(
     val sortKey: SortKey = SortKey.OFFICIAL_NAME,
@@ -73,6 +87,7 @@ data class ItemDraft(
     val photoTempPath: String? = null,
     val barcode: String = "",
     val barcodeFormat: String = "",
+    val tagId: Long? = null,
 ) {
     fun text(target: TextTarget): String = when (target) {
         TextTarget.OFFICIAL_NAME -> officialName
@@ -105,6 +120,7 @@ data class ItemDraft(
             photoPath = item.photoPath,
             barcode = item.barcode,
             barcodeFormat = item.barcodeFormat,
+            tagId = item.tagId,
         )
     }
 }

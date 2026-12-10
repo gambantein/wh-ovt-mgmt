@@ -19,6 +19,7 @@ import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
 import io.github.gambantein.whovtmgmt.ui.camera.CameraScreen
 import io.github.gambantein.whovtmgmt.ui.data.DataManagementScreen
+import io.github.gambantein.whovtmgmt.ui.tags.TagManagementScreen
 import io.github.gambantein.whovtmgmt.ui.form.AddItemViewModel
 import io.github.gambantein.whovtmgmt.ui.form.EditItemViewModel
 import io.github.gambantein.whovtmgmt.ui.form.ItemFormScreen
@@ -38,6 +39,7 @@ private object Routes {
     const val LIST = "list"
     const val SCAN_SEARCH = "scan_search"
     const val DATA = "data"
+    const val TAGS = "tags"
 
     // F1 撮影から追加：撮影 → 入力 → 保存
     const val ADD_PHOTO = "add_photo"
@@ -78,7 +80,13 @@ fun AppNavHost(nav: NavHostController = rememberNavController()) {
                 onEdit = { id -> nav.navigate(Routes.edit(id)) },
                 onRegisterBarcode = { code -> nav.navigate(Routes.addForm(code)) },
                 onOpenDataManagement = { nav.navigate(Routes.DATA) },
+                onOpenTags = { nav.navigate(Routes.TAGS) },
             )
+        }
+
+        // タグの管理（SC-12）
+        composable(Routes.TAGS) { entry ->
+            TagManagementScreen(viewModel = hiltViewModel(entry), onBack = { nav.popBackStack() })
         }
 
         // F15〜F18 データの管理
@@ -123,6 +131,7 @@ private fun NavGraphBuilder.addFromPhotoGraph(nav: NavHostController) {
             val listVm = entry.listViewModel(nav)
             ItemFormScreen(
                 viewModel = vm,
+                onEditTags = { nav.navigate(Routes.TAGS) },
                 onBack = { nav.popBackStack(Routes.ADD_PHOTO, inclusive = true) },
                 onScanBarcode = { nav.navigate(Routes.ADD_PHOTO_SCAN) },
                 onPickText = { nav.navigate(Routes.ADD_PHOTO_TEXT) },
@@ -169,6 +178,7 @@ private fun NavGraphBuilder.addFromFormGraph(nav: NavHostController) {
             }
             ItemFormScreen(
                 viewModel = vm,
+                onEditTags = { nav.navigate(Routes.TAGS) },
                 onBack = { nav.popBackStack(Routes.ADD_FORM, inclusive = true) },
                 onScanBarcode = { nav.navigate(Routes.ADD_FORM_SCAN) },
                 onPickText = {},
@@ -228,6 +238,7 @@ private fun NavGraphBuilder.editGraph(nav: NavHostController) {
             // 保存・戻るのどちらでも詳細ダイアログに戻る（一覧は詳細を開いたまま）
             ItemFormScreen(
                 viewModel = vm,
+                onEditTags = { nav.navigate(Routes.TAGS) },
                 onBack = { nav.popBackStack(Routes.EDIT, inclusive = true) },
                 onScanBarcode = { nav.navigate(Routes.EDIT_SCAN) },
                 onPickText = { nav.navigate(Routes.EDIT_TEXT) },

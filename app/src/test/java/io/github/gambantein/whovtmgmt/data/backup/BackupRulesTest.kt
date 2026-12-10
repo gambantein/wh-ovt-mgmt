@@ -84,12 +84,13 @@ class BackupRulesTest {
             inboundDate = LocalDate.of(2026, 12, 1), outboundDate = null, quantity = 12, address = "A-01-03",
             note = "1行目\n2行目", photoPath = "photos/a.jpg", barcode = "4901234567894", barcodeFormat = "JAN",
             createdAt = at(2026, 12, 1, 9).toInstant().toEpochMilli(), updatedAt = at(2026, 12, 10, 15, 30).toInstant().toEpochMilli(),
+            tagId = 2, tagName = "コミック", tagOrder = 2,
         )
         val csv = StringBuilder().also { CsvFormat.write(listOf(item), it, tokyo) }.toString()
         assertThat(csv).startsWith("﻿\"ID\",\"商品名正式名称\"")
         val lines = csv.removePrefix("﻿").split("\r\n")
         assertThat(lines[1]).isEqualTo(
-            "\"7\",\"ボルト \"\"特注\"\", M6\",\"\",\"山田製作所\",\"2026/12/01\",\"\",\"12\",\"A-01-03\"," +
+            "\"7\",\"ボルト \"\"特注\"\", M6\",\"\",\"山田製作所\",\"コミック\",\"2026/12/01\",\"\",\"12\",\"A-01-03\"," +
                 "\"1行目\n2行目\",\"4901234567894\",\"JAN\",\"あり\",\"2026/12/01 09:00\",\"2026/12/10 15:30\"",
         )
         assertThat(csv).endsWith("\r\n")

@@ -7,6 +7,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import io.github.gambantein.whovtmgmt.data.db.AppDatabase
 import io.github.gambantein.whovtmgmt.data.db.BarcodeMasterEntity
 import io.github.gambantein.whovtmgmt.data.db.ItemEntity
+import io.github.gambantein.whovtmgmt.data.db.TagEntity
 import io.github.gambantein.whovtmgmt.data.photo.PhotoStorage
 import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
 import io.github.gambantein.whovtmgmt.domain.model.BackupManifest
@@ -15,6 +16,7 @@ import io.github.gambantein.whovtmgmt.domain.model.Column
 import io.github.gambantein.whovtmgmt.domain.model.ListSettings
 import io.github.gambantein.whovtmgmt.domain.model.RestoreSummary
 import io.github.gambantein.whovtmgmt.domain.model.SortKey
+import io.github.gambantein.whovtmgmt.domain.model.Tag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -68,7 +70,10 @@ class BackupManager @Inject constructor(
 
     suspend fun export(out: OutputStream): BackupSummary = withContext(Dispatchers.IO) {
         // 途中の変更が混ざらないよう、読み取りは1つのトランザクションで行う
-        val (items, masters) = db.withTransaction { db.itemDao().getAll() to db.barcodeMasterDao().getAll() }
+        val (items, masters, tags) = db.withTransaction {
+            Triple(db.itemDao().getAll(), db.barcodeMasterDao().getAll(), db.tagDao().getAll())
+        }
+        val tagNames = tags.associate { it.id to it.name }
         val settings = listSettings.settings.first()
         val photos = items.mapNotNull { it.photoPath }.distinct()
             .map { it to photoStorage.photoFile(it) }
@@ -77,7 +82,8 @@ class BackupManager @Inject constructor(
         ZipOutputStream(BufferedOutputStream(out)).use { zip ->
             zip.setLevel(Deflater.DEFAULT_COMPRESSION)
             zip.putText(MANIFEST, manifestJson(items.size, masters.size, photos.size).toString(2))
-            zip.putText(ITEMS, JSONArray(items.map(::itemJson)).toString(2))
+            zip.putText(ITEMS, JSONArray(items.map { itemJson(it, it.tagId?.let(tagNames::get)) }).toString(2))
+            zip.putText(TAGS, JSONArray(tags.map(::tagJson)).toString(2))
             zip.putText(MASTERS, JSONArray(masters.map(::masterJson)).toString(2))
             zip.putText(SETTINGS, settingsJson(settings).toString(2))
             // JPEG は圧縮しても小さくならないので、圧縮せずに入れる
@@ -121,6 +127,7 @@ class BackupManager @Inject constructor(
             var itemsText: String? = null
             var mastersText: String? = null
             var settingsText: String? = null
+            var tagsText: String? = null
             try {
                 ZipInputStream(BufferedInputStream(input)).use { zip ->
                     generateSequence { zip.nextEntry }.forEach { entry ->
@@ -130,6 +137,7 @@ class BackupManager @Inject constructor(
                             entry.name == ITEMS -> itemsText = zip.readText()
                             entry.name == MASTERS -> mastersText = zip.readText()
                             entry.name == SETTINGS -> settingsText = zip.readText()
+                            entry.name == TAGS -> tagsText = zip.readText()
                             entry.name.startsWith(PHOTO_PREFIX) -> {
                                 // ZIP の中のパスをそのまま使わない（フォルダの外に書かないため）
                                 val name = entry.name.removePrefix(PHOTO_PREFIX)
@@ -144,7 +152,7 @@ class BackupManager @Inject constructor(
                 throw BackupException(BackupException.Reason.BROKEN, e)
             }
 
-            parseManifest(manifest ?: throw BackupException(BackupException.Reason.NOT_BACKUP))
+            val version = parseManifest(manifest ?: throw BackupException(BackupException.Reason.NOT_BACKUP)).formatVersion
             val items = try {
                 parseItems(itemsText ?: throw BackupException(BackupException.Reason.BROKEN))
             } catch (e: JSONException) {
@@ -155,11 +163,16 @@ class BackupManager @Inject constructor(
             } catch (e: JSONException) {
                 throw BackupException(BackupException.Reason.BROKEN, e)
             }
-            val settings = settingsText?.let { runCatching { parseSettings(JSONObject(it)) }.getOrNull() }
+            val tags = try {
+                tagsText?.let(::parseTags).orEmpty()
+            } catch (e: JSONException) {
+                throw BackupException(BackupException.Reason.BROKEN, e)
+            }
+            val settings = settingsText?.let { runCatching { parseSettings(JSONObject(it), version) }.getOrNull() }
 
             // ZIP に写真がない品物は、写真なしで復元する
             var missing = 0
-            val restoredItems = items.map { item ->
+            val restoredItems = items.map { (item, _) ->
                 val path = item.photoPath ?: return@map item
                 if (File(photosDir, path.removePrefix(PHOTO_PREFIX)).isFile) item else {
                     missing++
@@ -173,7 +186,16 @@ class BackupManager @Inject constructor(
             db.withTransaction {
                 db.itemDao().deleteAll()
                 db.barcodeMasterDao().deleteAll()
-                db.itemDao().insertAll(restoredItems)
+                db.tagDao().deleteAll()
+                db.tagDao().insertAllIgnoringDuplicates(tags)
+                // 最初から用意するタグは、バックアップになくても必ず入れる
+                db.tagDao().insertAllIgnoringDuplicates(
+                    Tag.BUILT_IN.mapIndexed { i, name -> TagEntity(name = name, builtin = true, sortOrder = i + 1) },
+                )
+                val tagIds = db.tagDao().getAll().associate { it.name to it.id }
+                db.itemDao().insertAll(
+                    restoredItems.zip(items) { item, (_, tagName) -> item.copy(tagId = tagName?.let(tagIds::get)) },
+                )
                 db.barcodeMasterDao().insertAll(masters)
             }
             photoStorage.replaceAll(photosDir)
@@ -193,7 +215,7 @@ class BackupManager @Inject constructor(
     // ---------- CSV ----------
 
     suspend fun exportCsv(out: OutputStream): Int = withContext(Dispatchers.IO) {
-        val items = db.itemDao().getAll().map { it.toModel() }
+        val items = db.itemDao().getAllWithTag().map { it.toModel() }
             .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.JAPANESE)) { it.officialName })
         OutputStreamWriter(out, Charsets.UTF_8).buffered().use { writer ->
             CsvFormat.write(items, writer, clock.zone)
@@ -227,7 +249,7 @@ class BackupManager @Inject constructor(
         )
     }
 
-    private fun itemJson(e: ItemEntity) = JSONObject()
+    private fun itemJson(e: ItemEntity, tagName: String?) = JSONObject()
         .put("id", e.id)
         .put("officialName", e.officialName)
         .put("shortName", e.shortName)
@@ -240,10 +262,12 @@ class BackupManager @Inject constructor(
         .put("photo", e.photoPath ?: JSONObject.NULL)
         .put("barcode", e.barcode)
         .put("barcodeFormat", e.barcodeFormat)
+        .put("tag", tagName ?: JSONObject.NULL)
         .put("createdAt", e.createdAt)
         .put("updatedAt", e.updatedAt)
 
-    private fun parseItems(text: String): List<ItemEntity> {
+    /** 品物と、そのタグの名前（タグの ID は復元先で付け直す） */
+    private fun parseItems(text: String): List<Pair<ItemEntity, String?>> {
         val array = JSONArray(text)
         return (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
@@ -262,8 +286,25 @@ class BackupManager @Inject constructor(
                 barcodeFormat = o.optString("barcodeFormat"),
                 createdAt = o.optLong("createdAt"),
                 updatedAt = o.optLong("updatedAt"),
-            )
+            ) to o.optNullableString("tag")
         }
+    }
+
+    private fun tagJson(e: TagEntity) = JSONObject()
+        .put("name", e.name)
+        .put("builtin", e.builtin)
+        .put("sortOrder", e.sortOrder)
+
+    private fun parseTags(text: String): List<TagEntity> {
+        val array = JSONArray(text)
+        return (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            TagEntity(
+                name = o.getString("name").trim().take(Tag.MAX_NAME_LENGTH),
+                builtin = o.optBoolean("builtin"),
+                sortOrder = o.optInt("sortOrder", i + 1),
+            )
+        }.filter { it.name.isNotEmpty() }
     }
 
     private fun masterJson(e: BarcodeMasterEntity) = JSONObject()
@@ -296,11 +337,13 @@ class BackupManager @Inject constructor(
         .put("ascending", s.ascending)
         .put("visibleColumns", JSONArray(s.visibleColumns.map { it.name }))
 
-    private fun parseSettings(o: JSONObject): ListSettings {
+    private fun parseSettings(o: JSONObject, formatVersion: Int): ListSettings {
         val columns = o.optJSONArray("visibleColumns")
-        val visible = if (columns == null) Column.entries.toSet() else {
+        var visible = if (columns == null) Column.entries.toSet() else {
             (0 until columns.length()).mapNotNull { runCatching { Column.valueOf(columns.getString(it)) }.getOrNull() }.toSet()
         }
+        // 版 1 にはタグの列がなかったので、表示する側に入れる
+        if (formatVersion < 2) visible = visible + Column.TAG
         return ListSettings(
             sortKey = runCatching { SortKey.valueOf(o.getString("sortKey")) }.getOrDefault(SortKey.OFFICIAL_NAME),
             ascending = o.optBoolean("ascending", true),
@@ -326,11 +369,13 @@ class BackupManager @Inject constructor(
 
     companion object {
         const val FORMAT_NAME = "whovt-backup"
-        const val FORMAT_VERSION = 1
+        /** 2: タグを追加 */
+        const val FORMAT_VERSION = 2
         private const val MANIFEST = "manifest.json"
         private const val ITEMS = "items.json"
         private const val MASTERS = "barcode_master.json"
         private const val SETTINGS = "settings.json"
+        private const val TAGS = "tags.json"
         private const val PHOTO_PREFIX = "photos/"
         private val SAFE_NAME = Regex("""^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$""")
     }
