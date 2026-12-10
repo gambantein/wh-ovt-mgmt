@@ -1,6 +1,6 @@
 # 倉庫在庫管理アプリ（wh-ovt-mgmt）設計書
 
-- 版数: 0.3（バーコード入力・スキャン検索を追加）
+- 版数: 0.4（写真から文字を拾う機能を追加）
 - 作成日: 2026-12-10
 - 対象: Android スマートフォン / タブレット
 
@@ -28,6 +28,7 @@
 | F11 | 削除 | 詳細ダイアログの「削除」から確認のうえ品物と写真を削除 |
 | F12 | バーコード入力 | 入力フォームでバーコード（JAN・QR）を読み取って保存。過去に同じバーコードで登録した品物があれば、正式名称・略称・メーカー名を自動入力 |
 | F13 | スキャン検索 | 一覧画面でバーコードを読み取り、該当する品物を探して詳細を開く |
+| F14 | 写真から文字を拾う | 商品写真の文字を端末内で読み取って枠で表示し、タップした文字を正式名称・略称・メーカー名に入れる |
 
 ---
 
@@ -43,13 +44,14 @@
 | 設定保存 | DataStore（Preferences） | ソート条件・表示項目設定の永続化 |
 | カメラ | CameraX | アプリ内で撮影〜入力を途切れなく行える。端末差を吸収 |
 | バーコード読み取り | ML Kit Barcode Scanning（モデル同梱版 `com.google.mlkit:barcode-scanning`） | 端末内で処理するので無料・オフライン。Google Play 開発者サービスに依存しない |
+| 文字認識 | ML Kit Text Recognition v2 日本語（モデル同梱版 `com.google.mlkit:text-recognition-japanese`） | 日本語と英数字を端末内で読める。無料・オフライン・写真を外部に送らない |
 | 画像表示 | Coil | Compose 対応、縮小デコード・キャッシュ |
 | DI | Hilt | ViewModel / Repository の依存注入 |
 | 日付 | `java.time.LocalDate` | minSdk 26 以上で標準利用可 |
 | ビルド | Gradle Kotlin DSL + Version Catalog | |
 
 - **minSdk: 26（Android 8.0）**、compileSdk / targetSdk: 開発時点の最新安定版
-- 必要な権限: `CAMERA` のみ（写真はアプリ専用領域に保存するためストレージ権限は不要。バーコードは端末内で読み取るためネット接続も不要）
+- 必要な権限: `CAMERA` のみ（写真はアプリ専用領域に保存するためストレージ権限は不要。バーコードと文字は端末内で読み取るためネット接続も不要）
 
 > 代替案: カメラは `ActivityResultContracts.TakePicture`（端末標準カメラアプリ呼び出し）でも実装可能。実装は簡単になるが、端末ごとに撮影画面の操作が異なる・フロー復帰時の状態保持が煩雑になるため、CameraX を推奨する。
 
@@ -229,6 +231,8 @@ flowchart TB
     S5[ItemFormScreen 編集モード] --> VM4[EditItemViewModel]
     S6[CameraScreen 撮り直し] --> VM4
     S7[ScanScreen] --> VM5[ScanViewModel]
+    S8[TextPickerScreen] --> VM2
+    S8 --> VM4
   end
   subgraph Data層
     R1[ItemRepository]
@@ -236,6 +240,7 @@ flowchart TB
     R3[ListSettingsRepository]
     R4[BarcodeRepository]
     BA[BarcodeAnalyzer ML Kit]
+    TR[ProductTextRecognizer ML Kit]
   end
   VM1 --> R1
   VM1 --> R3
@@ -249,6 +254,8 @@ flowchart TB
   VM4 --> R4
   VM5 --> BA
   VM2 --> BA
+  VM2 --> TR
+  VM4 --> TR
   R4 --> DB2[(Room: barcode_master)]
   R1 --> DB[(Room: items)]
   R2 --> FS[(filesDir/photos)]
@@ -260,6 +267,8 @@ flowchart TB
 - 入力フォームの UI（`ItemForm`）は追加と編集で共通部品とし、ViewModel だけを分ける。
 - `ScanScreen` は読み取った値（正規化済み）を呼び出し元に返すだけの画面とし、入力フォームと一覧（スキャン検索）の両方から使う。結果は Navigation の `SavedStateHandle`（前の画面のエントリ）で受け渡す。
 - `BarcodeAnalyzer` は ML Kit の呼び出しと正規化・チェックデジット確認をまとめたクラス。ライブ映像（`ImageAnalysis`）と撮影済みの静止画の両方を扱う。
+- `TextPickerScreen`（SC-10）は追加・編集それぞれのネストグラフの中に置き、同じ下書きを直接書き換える（結果の受け渡しが要らない）。
+- `ProductTextRecognizer` は ML Kit の文字認識を包むクラス。写真ファイルを受け取り、行ごとの文字と位置（画像上の座標）を返す。
 - 画面回転・プロセス再生成に備え、選択行IDや下書きは `SavedStateHandle` に保持する。
 
 ### 4.2 パッケージ構成（案）
@@ -272,10 +281,11 @@ app/src/main/java/<package>/
 ├── data/
 │   ├── db/  (AppDatabase, ItemDao, ItemEntity, BarcodeMasterDao, BarcodeMasterEntity, Converters)
 │   ├── barcode/ (BarcodeAnalyzer, BarcodeNormalizer, BarcodeRepository)
+│   ├── ocr/  (ProductTextRecognizer)
 │   ├── photo/PhotoStorage.kt
 │   ├── settings/ListSettingsRepository.kt
 │   └── ItemRepository.kt
-├── domain/model/ (Item, SortKey, ListSettings, ItemDraft, ScannedCode)
+├── domain/model/ (Item, SortKey, ListSettings, ItemDraft, ScannedCode, RecognizedLine)
 ├── ui/
 │   ├── list/   (ItemListScreen, ItemListViewModel, ItemRow, DisplaySettingsSheet)
 │   ├── add/    (CameraScreen, ItemFormScreen, AddItemViewModel)
@@ -283,6 +293,7 @@ app/src/main/java/<package>/
 │   ├── edit/   (EditItemViewModel)
 │   ├── detail/ (ItemDetailDialog, ItemDetailViewModel, DeleteConfirmDialog)
 │   ├── scan/   (ScanScreen, ScanViewModel)
+│   ├── textpick/ (TextPickerScreen, TextBoxOverlay)
 │   └── theme/
 └── di/AppModule.kt
 ```
@@ -304,6 +315,7 @@ app/src/main/java/<package>/
 | SC-07 | 削除確認 | ダイアログ |
 | SC-08 | バーコードスキャン | 画面（入力フォーム・一覧の両方から使う） |
 | SC-09 | 未登録の確認 | ダイアログ（スキャン検索で見つからなかったとき） |
+| SC-10 | 写真から文字を拾う | 画面（入力フォームから開く。撮影から追加・編集のときだけ） |
 
 ```mermaid
 flowchart LR
@@ -332,6 +344,10 @@ flowchart LR
   F3 -- 撮影して保存 --> C2
   F1 -- バーコード読取 --> B2[SC-08 スキャン]
   B2 -- 値を返す --> F1
+  F1 -- 写真から文字を拾う --> TP[SC-10 文字を拾う]
+  TP -- 完了 --> F1
+  E -- 写真から文字を拾う --> TP2[SC-10 文字を拾う]
+  TP2 -- 完了 --> E
 ```
 
 ### 5.2 SC-01 品物一覧
@@ -472,6 +488,7 @@ flowchart LR
 │ ← 品物登録 / 品物編集          │
 ├──────────────────────────────┤
 │ [写真サムネイル] ※F1・編集時    │
+│ [写真から文字を拾う]（F1・編集時） │
 │ （編集時）[写真を撮り直す]       │
 │ バーコード  [4901234567894 ][▥][✕]│
 │ 商品名正式名称 *  [          ] │
@@ -500,7 +517,36 @@ flowchart LR
 - 編集時のみ「写真を撮り直す」ボタンを表示。撮影画面（SC-03）で撮影 →「この写真を使う」でフォームに戻り、サムネイルが新しい写真に替わる。写真の差し替えは「保存」を押した時点で確定する（保存せずに戻れば元の写真のまま）。
 - 編集で数量・入庫日・出庫日を直接修正できる（入出庫の打ち間違いの訂正用）。
 - **バーコード欄（F12）**: 読み取った値で下の名前欄が埋まるため、フォームの先頭（写真の下）に置く。▥ で SC-08 を開いて読み取る。✕ で消す。直接入力も可。値が入ると 3.6 のルールで台帳から自動入力する。
+- **写真から文字を拾う（F14）**: 写真があるとき（撮影から追加・編集）だけボタンを表示し、SC-10 を開く。入力から追加（F2）は写真を最後に撮るため表示しない。正式名称が空のときはボタンを目立たせる（強調色）。
 - 追加時、同じバーコードの品物がすでにあれば「このバーコードの品物が N 件登録されています」と表示し、「既存の品物を開く」を選べる（二重登録の防止。別アドレスに置くならそのまま登録してよい）。
+
+### 5.5.1 SC-10 写真から文字を拾う
+
+```
+┌──────────────────────────────┐
+│ ← 写真から文字を拾う             │
+│ ┌──────────────────────────┐ │
+│ │ [日本精機]                 │ │ ← 読み取った文字を行ごとに枠で表示
+│ │   [①ボールベアリング]       │ │ ← 選んだ枠は色が変わり、選んだ順の番号が付く
+│ │   [②6202ZZ]               │ │
+│ │ [内径15mm 外径35mm]        │ │
+│ └──────────────────────────┘ │
+│ 選んだ文字 [ボールベアリング 6202ZZ ]│ ← つないだ結果。直接直せる
+│ [正式名称に入れる][略称に][メーカーに]│
+│ [選択をやめる]          [ 完了 ] │
+└──────────────────────────────┘
+```
+
+- 開くと、写真の文字を端末内で読み取る（読み取り中は進行中の表示）。同じ写真なら2回目は読み直さない。
+- 読み取った文字を**行ごと**に枠で写真の上に重ねる。写真は拡大・移動できる（小さい文字の枠を押しやすくするため）。
+- 枠をタップすると選択。もう一度タップで選択解除。**複数選ぶと、選んだ順に半角スペースでつなぐ**（商品名と型番が別の行にあることが多いため）。
+- 「選んだ文字」欄でつないだ結果を確認・修正できる（読み間違いの直し用）。
+- 「正式名称に入れる」「略称に入れる」「メーカー名に入れる」で下書きの欄に入れ、選択を解除する。続けて別の欄の文字を選べる。
+  - 入れる先の欄に文字があるときは「置き換える／後ろに足す／やめる」を聞く。
+  - 入れたら「正式名称に入れました」と短く表示する。
+- 「完了」または戻るで入力フォームに戻る。入れた内容はフォームに反映済み。
+- 文字が1つも見つからないときは「文字が見つかりませんでした。明るい場所で、文字が大きく写るように撮り直してください」と表示する（編集時は「写真を撮り直す」へ進める）。
+- 写真は回転補正した保存用の画像を使う（枠の位置がずれないように）。
 
 ### 5.6 SC-05 詳細ダイアログ
 
@@ -682,7 +728,30 @@ sequenceDiagram
   VM->>F: 既存があれば「N件登録されています」
 ```
 
-### 6.7 F13: スキャン検索
+### 6.7 F14: 写真から文字を拾う
+
+```mermaid
+sequenceDiagram
+  actor U as ユーザー
+  participant F as 入力
+  participant T as 文字を拾う(SC-10)
+  participant VM as Add/EditItemViewModel
+  participant TR as ProductTextRecognizer
+  U->>F: 写真から文字を拾う
+  F->>T: 遷移
+  T->>VM: 読み取り要求（写真のパス）
+  VM->>TR: recognize(写真)
+  TR-->>VM: 行ごとの文字と位置
+  VM->>T: 枠を表示
+  U->>T: 枠を選ぶ → 正式名称に入れる
+  T->>VM: draft.officialName を更新
+  U->>T: 完了
+  T->>F: 戻る（入れた内容を表示）
+```
+
+- 読み取り結果は写真のパスと一緒に ViewModel に持ち、同じ写真なら再利用する。写真を撮り直したら捨てる。
+
+### 6.8 F13: スキャン検索
 
 ```mermaid
 sequenceDiagram
@@ -743,6 +812,17 @@ data class ItemDraft(
         fun newDefault(today: LocalDate) = ItemDraft(inboundDate = today, quantity = 1)
     }
 }
+
+// 写真から文字を拾う（SC-10）
+data class RecognizedLine(val text: String, val box: Rect)   // box は画像上の座標
+data class TextPickerUiState(
+    val photoPath: String,
+    val lines: List<RecognizedLine> = emptyList(),
+    val selected: List<Int> = emptyList(),   // 選んだ順の行番号
+    val pickedText: String = "",            // 選んだ行をつないだ文字（編集可）
+    val loading: Boolean = true,
+)
+enum class TextTarget { OFFICIAL_NAME, SHORT_NAME, MAKER }
 enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 ```
 
@@ -759,7 +839,8 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 | オフライン | 全機能がオフラインで動作（バーコードの読み取り・台帳も端末内） |
 | 画面回転 | 回転しても選択状態・入力途中の内容・ダイアログ表示を維持 |
 | 操作性 | 手袋着用も想定し、ボタンは 48dp 以上。主要ボタンは画面下部に配置 |
-| 読み取り速度 | コードを枠に入れてから1秒以内に確定すること |
+| 読み取り速度 | コードを枠に入れてから1秒以内に確定すること。写真の文字認識は2秒以内に枠を表示すること |
+| アプリサイズ | バーコード・文字認識のモデルを同梱するためサイズが増える。ビルド後に実測して確認する |
 | 文言 | 文字列は `strings.xml` に集約（将来の多言語対応に備える） |
 | バックアップ | Android 自動バックアップの対象外とし、明示的なエクスポートで対応（将来） |
 
@@ -769,11 +850,11 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 
 | 種別 | 対象 | 手段 |
 |------|------|------|
-| 単体 | ソート（Collator・null 末尾・二次ソート）、バリデーション、単一選択ロジック、写真差し替え・削除時のファイル処理、バーコードの正規化（UPC-A→13桁・チェックデジット）、台帳の自動入力（空欄だけ埋める）、スキャン検索の0件・1件・複数件の振り分け | JUnit |
+| 単体 | ソート（Collator・null 末尾・二次ソート）、バリデーション、単一選択ロジック、写真差し替え・削除時のファイル処理、バーコードの正規化（UPC-A→13桁・チェックデジット）、台帳の自動入力（空欄だけ埋める）、スキャン検索の0件・1件・複数件の振り分け、文字を拾う（選んだ順につなぐ・置き換え／後ろに足す） | JUnit |
 | DB | 入庫・出庫 UPDATE、数量0時の出庫拒否、編集 UPDATE、削除、TypeConverter、バーコード検索、登録・編集時の台帳更新、削除後も台帳が残ること | Room in-memory DB（Instrumented） |
 | UI | 一覧の選択→詳細→入庫/出庫→閉じる、表示設定の反映、追加2フロー（初期値の確認含む）、編集（写真撮り直し含む）、削除→選択解除 | Compose UI Test |
-| UI（追加） | スキャン検索（1件→詳細、複数件→絞り込み、0件→新規登録）、バーコード欄の読み取りと自動入力 | Compose UI Test（読み取り部分は差し替え） |
-| 手動 | 実機での撮影、暗所撮影、権限拒否時の挙動、回転、実物の JAN・QR の読み取り（小さいラベル・曲面・反射・暗所） | 実機確認 |
+| UI（追加） | スキャン検索（1件→詳細、複数件→絞り込み、0件→新規登録）、バーコード欄の読み取りと自動入力、文字を拾う画面で枠を選んで欄に入れる | Compose UI Test（読み取り部分は差し替え） |
+| 手動 | 実機での撮影、暗所撮影、権限拒否時の挙動、回転、実物の JAN・QR の読み取り（小さいラベル・曲面・反射・暗所）、実際の商品パッケージでの文字認識（縦書き・ロゴ・小さい文字・曲面） | 実機確認 |
 
 ---
 
@@ -788,7 +869,8 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 7. 編集（写真撮り直し含む）・削除
 8. バーコード（スキャン画面・正規化・台帳・入力フォームへの組み込み・撮影写真からの読み取り）
 9. スキャン検索（一覧の絞り込み・未登録の確認）
-10. UI テスト・実機確認・仕上げ
+10. 写真から文字を拾う（文字認識・SC-10・入力フォームへの組み込み）
+11. UI テスト・実機確認・仕上げ
 
 ---
 
@@ -808,7 +890,8 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 | Q16 | 1つの品物に複数のバーコード（例: 商品の JAN と箱の QR）を登録したいか | 1品物1バーコード。必要ならバーコードを別テーブルにして複数持てるようにする |
 | Q17 | JAN のネット検索（段階3）を入れるか | 未定。JAN付きの市販品が多く、倉庫内でネットにつながるため効果は見込める。台帳にない JAN のとき、Yahoo! 商品検索 API の結果を候補として出す想定 |
 | Q18 | QR の中身の形式（品番だけか、URLや複数項目か） | 中身をそのまま1つの値として扱う。形式が決まっているなら、品番だけを取り出すなどの処理を追加 |
-| Q19 | 商品写真から正式名称・メーカー名を読み取るか | 検討中。[写真読み取り検討資料](image-recognition-study.md) を参照 |
+| Q19 | 商品写真から正式名称・メーカー名を読み取るか | **決定**: 方式A（端末内の文字認識で読み、タップして欄に入れる）を入れる（F14）。生成AIによる自動入力（方式C）は、写真の社外送信・費用・中継サーバーの確認後に判断。[写真読み取り検討資料](image-recognition-study.md) |
+| Q20 | 縦書きのパッケージが多いか | 横書きを前提に行ごとの枠を出す。縦書きが多いなら実機で読み取り具合を確認し、必要なら対応を検討 |
 | Q6 | 数量が 0 の品物の扱い | 一覧に残す。出庫ボタンは無効化 |
 | Q7 | 入庫・出庫の数量は常に 1 ずつか | 要件どおり 1 ずつ。まとめて入出庫したい場合は数量指定ダイアログを追加検討 |
 | Q8 | 入出庫の履歴（いつ・何個）を残す必要があるか | 残さない（最終入庫日・最終出庫日のみ）。必要なら履歴テーブルを追加 |
