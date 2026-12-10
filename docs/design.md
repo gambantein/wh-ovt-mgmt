@@ -1,6 +1,6 @@
 # 倉庫在庫管理アプリ（wh-ovt-mgmt）設計書
 
-- 版数: 0.2（編集・削除機能を追加、F2 の初期値を決定）
+- 版数: 0.3（バーコード入力・スキャン検索を追加）
 - 作成日: 2026-12-10
 - 対象: Android スマートフォン / タブレット
 
@@ -26,6 +26,8 @@
 | F9 | 出庫 | 詳細ダイアログの「出庫」で数量−1、出庫日=当日 |
 | F10 | 編集 | 詳細ダイアログの「編集」から全管理項目を修正。写真の撮り直しも可能 |
 | F11 | 削除 | 詳細ダイアログの「削除」から確認のうえ品物と写真を削除 |
+| F12 | バーコード入力 | 入力フォームでバーコード（JAN・QR）を読み取って保存。過去に同じバーコードで登録した品物があれば、正式名称・略称・メーカー名を自動入力 |
+| F13 | スキャン検索 | 一覧画面でバーコードを読み取り、該当する品物を探して詳細を開く |
 
 ---
 
@@ -40,13 +42,14 @@
 | DB | Room（SQLite） | 型安全・Flow で変更を自動反映 |
 | 設定保存 | DataStore（Preferences） | ソート条件・表示項目設定の永続化 |
 | カメラ | CameraX | アプリ内で撮影〜入力を途切れなく行える。端末差を吸収 |
+| バーコード読み取り | ML Kit Barcode Scanning（モデル同梱版 `com.google.mlkit:barcode-scanning`） | 端末内で処理するので無料・オフライン。Google Play 開発者サービスに依存しない |
 | 画像表示 | Coil | Compose 対応、縮小デコード・キャッシュ |
 | DI | Hilt | ViewModel / Repository の依存注入 |
 | 日付 | `java.time.LocalDate` | minSdk 26 以上で標準利用可 |
 | ビルド | Gradle Kotlin DSL + Version Catalog | |
 
 - **minSdk: 26（Android 8.0）**、compileSdk / targetSdk: 開発時点の最新安定版
-- 必要な権限: `CAMERA` のみ（写真はアプリ専用領域に保存するためストレージ権限は不要）
+- 必要な権限: `CAMERA` のみ（写真はアプリ専用領域に保存するためストレージ権限は不要。バーコードは端末内で読み取るためネット接続も不要）
 
 > 代替案: カメラは `ActivityResultContracts.TakePicture`（端末標準カメラアプリ呼び出し）でも実装可能。実装は簡単になるが、端末ごとに撮影画面の操作が異なる・フロー復帰時の状態保持が煩雑になるため、CameraX を推奨する。
 
@@ -68,16 +71,19 @@
 | アドレス | `address` | String | | 倉庫内の位置（例: `A-01-03`） |
 | 備考 | `note` | String | | 複数行、0〜1000文字 |
 | 商品写真 | `photo_path` | String? | | アプリ専用領域内の相対パス |
+| バーコード | `barcode` | String | | 正規化した値（3.6 参照）。未設定は `""`。インデックスあり、一意制約なし |
+| バーコード種別 | `barcode_format` | String | | `JAN` / `QR`。未設定は `""` |
 | 作成日時 | `created_at` | Long | ○ | epochMillis（内部管理用） |
 | 更新日時 | `updated_at` | Long | ○ | epochMillis（内部管理用） |
 
 - 「入庫日」「出庫日」は**最後に入庫／出庫した日**を保持する（要件どおり）。
 - 文字列項目は未入力時に null ではなく空文字 `""` で統一し、表示時は「—」とする（日付の null も同様）。
+- バーコードは一意にしない。同じ商品を別のアドレスに分けて登録することがあるため。
 
 ### 3.2 Room エンティティ
 
 ```kotlin
-@Entity(tableName = "items")
+@Entity(tableName = "items", indices = [Index("barcode")])
 data class ItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(name = "official_name") val officialName: String,
@@ -89,12 +95,29 @@ data class ItemEntity(
     val address: String = "",
     val note: String = "",
     @ColumnInfo(name = "photo_path") val photoPath: String? = null,
+    val barcode: String = "",
+    @ColumnInfo(name = "barcode_format") val barcodeFormat: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
 ```
 
 `LocalDate` ⇔ `Long(epochDay)` の `TypeConverter` を用意する。
+
+バーコード台帳（品物を削除しても覚えた名前を残すため、`items` とは別テーブルにする）:
+
+```kotlin
+@Entity(tableName = "barcode_master")
+data class BarcodeMasterEntity(
+    @PrimaryKey val barcode: String,                 // 正規化した値
+    val format: String,                              // JAN / QR
+    @ColumnInfo(name = "official_name") val officialName: String,
+    @ColumnInfo(name = "short_name") val shortName: String = "",
+    val maker: String = "",
+    val source: String = "LOCAL",                    // 将来のネット検索（WEB）に備えて取得元を持つ
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+```
 
 ### 3.3 DAO
 
@@ -116,6 +139,10 @@ interface ItemDao {
     @Query("DELETE FROM items WHERE id = :id")
     suspend fun deleteById(id: Long): Int
 
+    // スキャン検索・重複の確認
+    @Query("SELECT * FROM items WHERE barcode = :barcode")
+    suspend fun findByBarcode(barcode: String): List<ItemEntity>
+
     // 入庫：数量+1 と入庫日更新を1文で原子的に実行（連打・競合対策）
     @Query("""UPDATE items SET quantity = quantity + 1,
               inbound_date = :today, updated_at = :now WHERE id = :id""")
@@ -127,7 +154,18 @@ interface ItemDao {
               WHERE id = :id AND quantity > 0""")
     suspend fun stockOut(id: Long, today: LocalDate, now: Long): Int
 }
+
+@Dao
+interface BarcodeMasterDao {
+    @Query("SELECT * FROM barcode_master WHERE barcode = :barcode")
+    suspend fun find(barcode: String): BarcodeMasterEntity?
+
+    @Upsert
+    suspend fun upsert(entry: BarcodeMasterEntity)
+}
 ```
+
+品物の登録・編集で、バーコードが入っていれば同じトランザクションで `barcode_master` も更新する（そのバーコードの最新の正式名称・略称・メーカー名を覚える）。品物を削除しても台帳は残す。
 
 ### 3.4 写真の保存
 
@@ -156,6 +194,25 @@ interface ItemDao {
 
 アプリを再起動しても前回のソート・表示設定を維持する。
 
+### 3.6 バーコード
+
+**読み取り対象**
+
+| 種別 | ML Kit の形式 | 保存する値 |
+|------|---------------|-----------|
+| JAN | EAN-13、EAN-8、UPC-A | 数字のみ。UPC-A（12桁）は先頭に `0` を付けて13桁にそろえる |
+| QR | QR_CODE | 読み取った文字列そのまま（前後の空白は除く。最大500文字） |
+
+- 読み取る形式を上記だけに絞る（誤読を減らし、処理も速くなる）。
+- JAN はチェックデジットを確認し、合わないものは捨てる。
+- 連続した2フレームで同じ値が読めたときに確定する（誤読対策）。
+- 手入力も受け付ける（ラベルがかすれて読めないときのため）。JAN は数字のみ・桁数とチェックデジットを確認。
+
+**台帳による自動入力のルール**
+- バーコードが入ったとき、台帳にそのバーコードがあれば、正式名称・略称・メーカー名のうち**空欄だけ**に台帳の値を入れる。入力済みの欄は書き換えない。
+- 自動入力したら「登録済みの情報を入力しました」と表示する。入力済みの欄と台帳の値が違うときは、表示に「上書きする」を付ける。
+- 自動入力した値はそのまま変更できる。保存した値で台帳を更新する。
+
 ---
 
 ## 4. アーキテクチャ
@@ -171,11 +228,14 @@ flowchart TB
     S4[ItemDetailDialog] --> VM3[ItemDetailViewModel]
     S5[ItemFormScreen 編集モード] --> VM4[EditItemViewModel]
     S6[CameraScreen 撮り直し] --> VM4
+    S7[ScanScreen] --> VM5[ScanViewModel]
   end
   subgraph Data層
     R1[ItemRepository]
     R2[PhotoStorage]
     R3[ListSettingsRepository]
+    R4[BarcodeRepository]
+    BA[BarcodeAnalyzer ML Kit]
   end
   VM1 --> R1
   VM1 --> R3
@@ -185,6 +245,11 @@ flowchart TB
   VM3 --> R2
   VM4 --> R1
   VM4 --> R2
+  VM2 --> R4
+  VM4 --> R4
+  VM5 --> BA
+  VM2 --> BA
+  R4 --> DB2[(Room: barcode_master)]
   R1 --> DB[(Room: items)]
   R2 --> FS[(filesDir/photos)]
   R3 --> DS[(DataStore)]
@@ -193,6 +258,8 @@ flowchart TB
 - `AddItemViewModel` は追加フロー用ネストグラフ（`add_item`）にスコープし、撮影画面と入力画面で同じ「下書き（ItemDraft）」を共有する。
 - `EditItemViewModel` は編集フロー用ネストグラフ（`edit_item/{id}`）にスコープし、既存データを読み込んだ下書きを入力画面と撮影画面（撮り直し）で共有する。
 - 入力フォームの UI（`ItemForm`）は追加と編集で共通部品とし、ViewModel だけを分ける。
+- `ScanScreen` は読み取った値（正規化済み）を呼び出し元に返すだけの画面とし、入力フォームと一覧（スキャン検索）の両方から使う。結果は Navigation の `SavedStateHandle`（前の画面のエントリ）で受け渡す。
+- `BarcodeAnalyzer` は ML Kit の呼び出しと正規化・チェックデジット確認をまとめたクラス。ライブ映像（`ImageAnalysis`）と撮影済みの静止画の両方を扱う。
 - 画面回転・プロセス再生成に備え、選択行IDや下書きは `SavedStateHandle` に保持する。
 
 ### 4.2 パッケージ構成（案）
@@ -203,17 +270,19 @@ app/src/main/java/<package>/
 ├── WarehouseApp.kt               // @HiltAndroidApp
 ├── navigation/AppNavHost.kt
 ├── data/
-│   ├── db/  (AppDatabase, ItemDao, ItemEntity, Converters)
+│   ├── db/  (AppDatabase, ItemDao, ItemEntity, BarcodeMasterDao, BarcodeMasterEntity, Converters)
+│   ├── barcode/ (BarcodeAnalyzer, BarcodeNormalizer, BarcodeRepository)
 │   ├── photo/PhotoStorage.kt
 │   ├── settings/ListSettingsRepository.kt
 │   └── ItemRepository.kt
-├── domain/model/ (Item, SortKey, ListSettings, ItemDraft)
+├── domain/model/ (Item, SortKey, ListSettings, ItemDraft, ScannedCode)
 ├── ui/
 │   ├── list/   (ItemListScreen, ItemListViewModel, ItemRow, DisplaySettingsSheet)
 │   ├── add/    (CameraScreen, ItemFormScreen, AddItemViewModel)
 │   ├── form/   (ItemForm ※追加・編集共通の入力部品)
 │   ├── edit/   (EditItemViewModel)
 │   ├── detail/ (ItemDetailDialog, ItemDetailViewModel, DeleteConfirmDialog)
+│   ├── scan/   (ScanScreen, ScanViewModel)
 │   └── theme/
 └── di/AppModule.kt
 ```
@@ -233,6 +302,8 @@ app/src/main/java/<package>/
 | SC-05 | 詳細 | ダイアログ |
 | SC-06 | 写真拡大 | 全画面ダイアログ（任意機能） |
 | SC-07 | 削除確認 | ダイアログ |
+| SC-08 | バーコードスキャン | 画面（入力フォーム・一覧の両方から使う） |
+| SC-09 | 未登録の確認 | ダイアログ（スキャン検索で見つからなかったとき） |
 
 ```mermaid
 flowchart LR
@@ -253,6 +324,14 @@ flowchart LR
   D -- 削除 --> X[SC-07 削除確認]
   X -- 削除する --> L
   X -- キャンセル --> D
+  L -- スキャン --> B1[SC-08 スキャン]
+  B1 -- 1件 --> D
+  B1 -- 複数件 --> L
+  B1 -- 0件 --> N[SC-09 未登録の確認]
+  N -- 新しく登録 --> F3[SC-04 入力 バーコード入り]
+  F3 -- 撮影して保存 --> C2
+  F1 -- バーコード読取 --> B2[SC-08 スキャン]
+  B2 -- 値を返す --> F1
 ```
 
 ### 5.2 SC-01 品物一覧
@@ -273,7 +352,14 @@ flowchart LR
 │                                      │
 │                              [ + ]   │  ← FAB（追加）
 ├──────────────────────────────────────┤
-│              [ 詳細 ]                 │  ← 下部固定ボタン
+│   [ ▥ スキャン ]      [ 詳細 ]         │  ← 下部固定ボタン
+└──────────────────────────────────────┘
+
+（スキャン検索で複数件見つかったとき）
+├──────────────────────────────────────┤
+│ [バーコード 4901234567894 で絞り込み中 ✕] │  ← 絞り込みチップ
+│ ☐ ナイロンナット M6（A-01-04）         │
+│ ☐ ナイロンナット M6（C-02-01）         │
 └──────────────────────────────────────┘
 ```
 
@@ -304,6 +390,19 @@ flowchart LR
 
 **追加（FAB）**
 - タップで2択メニューを表示: 「📷 撮影から追加」（F1）/「✏ 入力から追加」（F2）
+
+**スキャン検索（F13）**
+- 下部の「スキャン」ボタンで SC-08 を開き、読み取った値で `items.barcode` を検索する。入出庫のたびに使うため、詳細ボタンと並べて画面下部に置く。
+- 結果による動き:
+
+| 件数 | 動き |
+|------|------|
+| 1件 | その行を選択して画面内にスクロールし、詳細ダイアログ（SC-05）を開く。すぐ入庫・出庫できる |
+| 複数件 | 一致した行だけに絞り込んで一覧に表示する（上の図）。行を選んで「詳細」。チップの ✕ で絞り込みを解除 |
+| 0件 | SC-09「このバーコードの品物は登録されていません。新しく登録しますか？」を表示。「新しく登録」で入力から追加（F2）のフォームを、バーコード入りで開く |
+
+- 複数件のときは、同じ品物を別アドレスに置いている場合を見分けられるよう、行にアドレスも添えて表示する。
+- 絞り込み中もソートは効く。絞り込みはアプリを閉じると解除する（保存しない）。
 
 ### 5.3 SC-02 表示設定（ボトムシート）
 
@@ -342,6 +441,29 @@ flowchart LR
 - 撮影後は確認画面を挟み、「撮り直す」「この写真を使う」を選べる。
 - フラッシュ ON/OFF/AUTO 切替（倉庫内は暗所が多いため）。
 - 「この写真を使う」押下後の動作はフローにより異なる（6章参照）。
+- 撮影から追加（F1）では、撮った写真に JAN・QR が写っていれば読み取り、バーコード欄に入れる（3.6 の自動入力も行う）。複数写っていたら入力フォームで候補から選ぶ。読めなくてもエラーにはしない。
+
+### 5.4.1 SC-08 バーコードスキャン
+
+```
+┌──────────────────────────────┐
+│ ← バーコードを読み取る    [🔦] │
+│                              │
+│      （カメラプレビュー）       │
+│     ┌──────────────┐         │
+│     │   読み取り枠   │         │
+│     └──────────────┘         │
+│  JAN・QR をかざしてください     │
+│                              │
+│        [ 番号を手入力 ]         │
+└──────────────────────────────┘
+```
+
+- シャッターはなく、枠の中にコードが入ると自動で読み取る（3.6 の確定条件）。
+- 読み取ったら短く振動して前の画面に戻る。
+- ライト（トーチ）の ON/OFF を切り替えられる（倉庫内の暗所・反射対策）。
+- 「番号を手入力」で入力ダイアログを開く（ラベルが読めないとき用）。
+- カメラ権限の扱いは SC-03 と同じ。
 
 ### 5.5 SC-04 品物登録（入力フォーム）
 
@@ -358,6 +480,7 @@ flowchart LR
 │ 入庫日            [2026/12/10📅]│
 │ 出庫日            [—        📅]│
 │ 数量              [ - ] 1 [ + ] │
+│ バーコード  [4901234567894 ][▥][✕]│
 │ 備考              [          ] │
 │                   [          ] │
 ├──────────────────────────────┤
@@ -376,6 +499,8 @@ flowchart LR
 - 入力途中で戻る操作をした場合は「入力内容を破棄しますか？」を確認（編集時は変更がある場合のみ）。
 - 編集時のみ「写真を撮り直す」ボタンを表示。撮影画面（SC-03）で撮影 →「この写真を使う」でフォームに戻り、サムネイルが新しい写真に替わる。写真の差し替えは「保存」を押した時点で確定する（保存せずに戻れば元の写真のまま）。
 - 編集で数量・入庫日・出庫日を直接修正できる（入出庫の打ち間違いの訂正用）。
+- **バーコード欄（F12）**: ▥ で SC-08 を開いて読み取る。✕ で消す。直接入力も可。値が入ると 3.6 のルールで台帳から自動入力する。
+- 追加時、同じバーコードの品物がすでにあれば「このバーコードの品物が N 件登録されています」と表示し、「既存の品物を開く」を選べる（二重登録の防止。別アドレスに置くならそのまま登録してよい）。
 
 ### 5.6 SC-05 詳細ダイアログ
 
@@ -393,6 +518,7 @@ flowchart LR
 │ 出庫日          2026/12/08      │
 │ 数量            12              │
 │ 備考            ……              │
+│ バーコード      4901234567894    │
 ├──────────────────────────────┤
 │ [  入庫  ]        [  出庫  ]   │
 │ [編集] [削除]        [閉じる]   │
@@ -520,6 +646,7 @@ sequenceDiagram
 ```
 
 - DB 更新に失敗した場合は、移動済みの新しい写真を削除し、旧写真はそのまま残す。
+- バーコードが入っていれば、`update(item)` と同じトランザクションで台帳も更新する（追加時の `insert` も同様）。
 
 ### 6.5 F11: 削除
 
@@ -528,6 +655,55 @@ sequenceDiagram
 2. 「削除する」→ DELETE FROM items WHERE id = ?
 3. 削除成功後に写真ファイルを削除（ファイル削除に失敗しても DB 削除は確定とし、残ったファイルは次回起動時の掃除で削除する）
 4. 詳細ダイアログを閉じ、選択を解除して一覧へ戻る
+```
+
+- バーコード台帳は消さない（同じ商品をまた登録するときに名前を自動入力できるように）。
+
+### 6.6 F12: バーコード入力（入力フォーム）
+
+```mermaid
+sequenceDiagram
+  actor U as ユーザー
+  participant F as 入力
+  participant S as スキャン(SC-08)
+  participant VM as Add/EditItemViewModel
+  participant B as BarcodeRepository
+  participant R as ItemRepository
+  U->>F: バーコード欄の ▥
+  F->>S: 遷移
+  U->>S: コードをかざす
+  S->>F: 正規化した値を返す
+  F->>VM: onBarcode(code)
+  VM->>B: find(code)
+  B-->>VM: 台帳の値（あれば）
+  VM->>F: 空欄だけ自動入力＋通知
+  VM->>R: findByBarcode(code)（追加時のみ）
+  R-->>VM: 既存の品物
+  VM->>F: 既存があれば「N件登録されています」
+```
+
+### 6.7 F13: スキャン検索
+
+```mermaid
+sequenceDiagram
+  actor U as ユーザー
+  participant L as 一覧
+  participant S as スキャン(SC-08)
+  participant VM as ItemListViewModel
+  participant R as ItemRepository
+  U->>L: スキャン
+  L->>S: 遷移
+  U->>S: コードをかざす
+  S->>L: 正規化した値を返す
+  L->>VM: onScanned(code)
+  VM->>R: findByBarcode(code)
+  alt 1件
+    VM->>L: 行を選択・スクロールし詳細を開く
+  else 複数件
+    VM->>L: 一致した行に絞り込み
+  else 0件
+    VM->>L: SC-09 未登録の確認 → 新しく登録ならバーコード入りで F2 へ
+  end
 ```
 
 ---
@@ -543,6 +719,8 @@ data class ItemListUiState(
     val ascending: Boolean,
     val visibleColumns: Set<Column>,
     val showDetailFor: Long?,           // 詳細ダイアログ表示対象
+    val barcodeFilter: String?,         // スキャン検索で複数件のときの絞り込み
+    val unregisteredBarcode: String?,   // SC-09 を表示中のバーコード
 )
 
 // 追加フロー（撮影画面・入力画面で共有）
@@ -557,6 +735,8 @@ data class ItemDraft(
     val note: String = "",
     val photoPath: String? = null,      // 編集時: 登録済みの写真
     val photoTempPath: String? = null,  // 撮影・撮り直しした未確定の写真
+    val barcode: String = "",
+    val barcodeFormat: String = "",
 ) {
     companion object {
         // 追加（F1・F2 共通）の初期値
@@ -576,9 +756,10 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 |------|------|
 | 性能 | 1万件で一覧の初期表示 1 秒以内、スクロールが滑らかであること（LazyColumn + key 指定） |
 | 容量 | 写真は縮小保存で 1 枚数百KB。1万件で数GB規模になる点に留意 |
-| オフライン | 全機能がオフラインで動作 |
+| オフライン | 全機能がオフラインで動作（バーコードの読み取り・台帳も端末内） |
 | 画面回転 | 回転しても選択状態・入力途中の内容・ダイアログ表示を維持 |
 | 操作性 | 手袋着用も想定し、ボタンは 48dp 以上。主要ボタンは画面下部に配置 |
+| 読み取り速度 | コードを枠に入れてから1秒以内に確定すること |
 | 文言 | 文字列は `strings.xml` に集約（将来の多言語対応に備える） |
 | バックアップ | Android 自動バックアップの対象外とし、明示的なエクスポートで対応（将来） |
 
@@ -588,10 +769,11 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 
 | 種別 | 対象 | 手段 |
 |------|------|------|
-| 単体 | ソート（Collator・null 末尾・二次ソート）、バリデーション、単一選択ロジック、写真差し替え・削除時のファイル処理 | JUnit |
-| DB | 入庫・出庫 UPDATE、数量0時の出庫拒否、編集 UPDATE、削除、TypeConverter | Room in-memory DB（Instrumented） |
+| 単体 | ソート（Collator・null 末尾・二次ソート）、バリデーション、単一選択ロジック、写真差し替え・削除時のファイル処理、バーコードの正規化（UPC-A→13桁・チェックデジット）、台帳の自動入力（空欄だけ埋める）、スキャン検索の0件・1件・複数件の振り分け | JUnit |
+| DB | 入庫・出庫 UPDATE、数量0時の出庫拒否、編集 UPDATE、削除、TypeConverter、バーコード検索、登録・編集時の台帳更新、削除後も台帳が残ること | Room in-memory DB（Instrumented） |
 | UI | 一覧の選択→詳細→入庫/出庫→閉じる、表示設定の反映、追加2フロー（初期値の確認含む）、編集（写真撮り直し含む）、削除→選択解除 | Compose UI Test |
-| 手動 | 実機での撮影、暗所撮影、権限拒否時の挙動、回転 | 実機確認 |
+| UI（追加） | スキャン検索（1件→詳細、複数件→絞り込み、0件→新規登録）、バーコード欄の読み取りと自動入力 | Compose UI Test（読み取り部分は差し替え） |
+| 手動 | 実機での撮影、暗所撮影、権限拒否時の挙動、回転、実物の JAN・QR の読み取り（小さいラベル・曲面・反射・暗所） | 実機確認 |
 
 ---
 
@@ -604,7 +786,9 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 5. 入力フォーム（追加・編集共通）
 6. 撮影画面（CameraX）と追加2フローの結合
 7. 編集（写真撮り直し含む）・削除
-8. UI テスト・実機確認・仕上げ
+8. バーコード（スキャン画面・正規化・台帳・入力フォームへの組み込み・撮影写真からの読み取り）
+9. スキャン検索（一覧の絞り込み・未登録の確認）
+10. UI テスト・実機確認・仕上げ
 
 ---
 
@@ -620,12 +804,15 @@ enum class AddFlow { PHOTO_FIRST, FORM_FIRST }
 | Q4 | F2 で撮影をキャンセルしたとき、写真なしで保存してよいか | 保存しない（入力フォームに戻る）。写真なし登録を許すなら「写真なしで保存」ボタンを追加 |
 | Q5 | 写真の複数枚登録は必要か | 1品物1枚。登録後の差し替えは編集の「写真を撮り直す」で対応 |
 | Q14 | 編集で写真だけを削除（写真なしに）できる必要があるか | 不要（撮り直しのみ）とする |
-| Q15 | バーコードから正式名称・メーカー名を入力するか | 検討中。[バーコード検討資料](barcode-study.md) を参照 |
+| Q15 | バーコードから正式名称・メーカー名を入力するか | **決定**: 段階1（アプリ内のバーコード台帳による自動入力）とスキャン検索を入れる（F12・F13）。経緯は [バーコード検討資料](barcode-study.md) |
+| Q16 | 1つの品物に複数のバーコード（例: 商品の JAN と箱の QR）を登録したいか | 1品物1バーコード。必要ならバーコードを別テーブルにして複数持てるようにする |
+| Q17 | JAN のネット検索（段階3）を入れるか | 未定。JAN付きの市販品が多く、倉庫内でネットにつながるため効果は見込める。台帳にない JAN のとき、Yahoo! 商品検索 API の結果を候補として出す想定 |
+| Q18 | QR の中身の形式（品番だけか、URLや複数項目か） | 中身をそのまま1つの値として扱う。形式が決まっているなら、品番だけを取り出すなどの処理を追加 |
 | Q6 | 数量が 0 の品物の扱い | 一覧に残す。出庫ボタンは無効化 |
 | Q7 | 入庫・出庫の数量は常に 1 ずつか | 要件どおり 1 ずつ。まとめて入出庫したい場合は数量指定ダイアログを追加検討 |
 | Q8 | 入出庫の履歴（いつ・何個）を残す必要があるか | 残さない（最終入庫日・最終出庫日のみ）。必要なら履歴テーブルを追加 |
 | Q9 | 漢字の商品名を読み順（あいうえお順）でソートしたいか | 文字コード順に近い並びになる。読み順が必要なら「読み仮名」項目の追加が必要 |
 | Q10 | アドレスの書式（例: 棚-段-列）を決めるか | 自由入力。書式が決まっているなら入力補助・バリデーションを追加 |
-| Q11 | 検索・絞り込み機能は必要か | 対象外。件数が多い場合は商品名・アドレスでの検索を推奨 |
+| Q11 | 検索・絞り込み機能は必要か | バーコードのスキャン検索は入れる（F13）。商品名・アドレスでの文字検索は対象外 |
 | Q12 | 複数端末でのデータ共有・バックアップは必要か | 端末内のみ。必要なら CSV/ZIP エクスポート、またはクラウド同期を検討 |
 | Q13 | 入庫・出庫時に確認ダイアログは必要か | 確認なしで即時反映（誤操作時の取り消し手段を検討） |
