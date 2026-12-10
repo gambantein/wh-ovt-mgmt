@@ -27,6 +27,8 @@ render.experimental.xml
 # Keystore files
 *.jks
 *.keystore
+# リリース署名のパスワード（docs/release.md）
+keystore.properties
 
 # Google Services (e.g. APIs or Firebase)
 google-services.json
