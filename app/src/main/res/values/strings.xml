@@ -201,4 +201,26 @@
     <string name="tag_delete_message">「%1$s」を削除しますか？</string>
     <string name="tag_delete_message_used">「%1$s」を削除しますか？\nこのタグの品物 %2$d件はタグなしになります。</string>
     <string name="tag_deleted">「%1$s」を削除しました</string>
+
+    <!-- 検索（F20・設計書 5.10） -->
+    <string name="action_search">検索</string>
+    <string name="search_title">検索</string>
+    <string name="search_note">入力した条件をすべて満たす品物を表示します</string>
+    <string name="match_contains">を含む</string>
+    <string name="match_exact">と一致</string>
+    <string name="search_tag_any">指定なし</string>
+    <string name="search_tag_none">タグなし</string>
+    <string name="search_from">開始日</string>
+    <string name="search_to">終了日</string>
+    <string name="search_range_inverted">開始日が終了日より後になっています</string>
+    <string name="search_clear">条件をクリア</string>
+    <string name="search_apply">検索</string>
+    <string name="search_active">検索中：%1$s（%2$d件）</string>
+    <string name="search_clear_cd">検索を解除</string>
+    <string name="search_no_result">条件に合う品物はありません</string>
+    <string name="summary_text_contains">%1$s「%2$s」を含む</string>
+    <string name="summary_text_exact">%1$s「%2$s」</string>
+    <string name="summary_tag">タグ「%1$s」</string>
+    <string name="summary_untagged">タグなし</string>
+    <string name="summary_range">%1$s %2$s〜%3$s</string>
 </resources>

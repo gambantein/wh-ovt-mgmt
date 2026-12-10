@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -61,6 +62,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,6 +115,7 @@ fun ItemListScreen(
     val listState = rememberLazyListState()
     var sortMenu by remember { mutableStateOf(false) }
     var settingsSheet by rememberSaveable { mutableStateOf(false) }
+    var searchSheet by rememberSaveable { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
 
@@ -144,6 +148,9 @@ fun ItemListScreen(
                     actionIconContentColor = Color.White,
                 ),
                 actions = {
+                    IconButton(onClick = { searchSheet = true }) {
+                        Icon(Icons.Filled.Search, stringResource(R.string.action_search))
+                    }
                     Box {
                         IconButton(onClick = { sortMenu = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.action_sort))
@@ -227,6 +234,33 @@ fun ItemListScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
+                if (state.search.isActive) {
+                    InputChip(
+                        selected = true,
+                        onClick = { searchSheet = true },
+                        label = {
+                            Text(
+                                stringResource(R.string.search_active, searchSummary(state.search, state.tags), state.rows.size),
+                                maxLines = 2,
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Filled.Search, null, Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            IconButton(onClick = viewModel::clearSearch, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Filled.Close, stringResource(R.string.search_clear_cd), Modifier.size(18.dp))
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                    if (state.rows.isEmpty()) {
+                        Text(
+                            stringResource(R.string.search_no_result),
+                            textAlign = TextAlign.Center,
+                            color = AppColors.Sub,
+                            modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                        )
+                    }
+                }
                 if (state.loaded && state.totalCount == 0) {
                     Text(
                         stringResource(R.string.list_empty),
@@ -289,6 +323,27 @@ fun ItemListScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (searchSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { searchSheet = false },
+            // 途中までの開き方をやめ、全体に開く（下の「検索」ボタンが隠れないように）
+            sheetState = rememberBottomSheetState(
+                SheetValue.Hidden,
+                setOf(SheetValue.Hidden, SheetValue.Expanded),
+            ),
+        ) {
+            SearchSheet(
+                initial = state.search,
+                tags = state.tags,
+                onApply = {
+                    viewModel.applySearch(it)
+                    searchSheet = false
+                },
+                onClear = viewModel::clearSearch,
+            )
         }
     }
 

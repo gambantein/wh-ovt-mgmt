@@ -6,6 +6,8 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import io.github.gambantein.whovtmgmt.data.ItemRepository
+import io.github.gambantein.whovtmgmt.data.TagRepository
+import io.github.gambantein.whovtmgmt.domain.SearchCriteria
 import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
@@ -36,6 +38,7 @@ class ItemListViewModelTest {
 
     @Inject lateinit var repository: ItemRepository
     @Inject lateinit var settings: ListSettingsRepository
+    @Inject lateinit var tagRepository: TagRepository
 
     private lateinit var vm: ItemListViewModel
     private var singleId = 0L
@@ -46,7 +49,7 @@ class ItemListViewModelTest {
         singleId = repository.insert(ItemDraft(officialName = "単品", barcode = "4901234567894", barcodeFormat = "JAN"), null)
         repository.insert(ItemDraft(officialName = "複数A", barcode = "QR-77", barcodeFormat = "QR"), null)
         repository.insert(ItemDraft(officialName = "複数B", barcode = "QR-77", barcodeFormat = "QR"), null)
-        vm = ItemListViewModel(repository, settings, SavedStateHandle())
+        vm = ItemListViewModel(repository, settings, tagRepository, SavedStateHandle())
     }
 
     /**
@@ -91,5 +94,17 @@ class ItemListViewModelTest {
         vm.onScanned(ScannedCode("4987654321094", BarcodeFormat.JAN))
         val state = awaitState { it.unregisteredBarcode != null }
         assertThat(state.unregisteredBarcode!!.value).isEqualTo("4987654321094")
+    }
+
+    @Test
+    fun searchNarrowsRowsAndClearsHiddenSelection() {
+        vm.toggleSelect(singleId)
+        assertThat(awaitState { it.selectedItemId == singleId }.rows).hasSize(3)
+        vm.applySearch(SearchCriteria(officialName = "複数"))
+        val state = awaitState { it.search.isActive }
+        assertThat(state.rows.map { it.officialName }).containsExactly("複数A", "複数B")
+        assertThat(state.selectedItemId).isNull()
+        vm.clearSearch()
+        assertThat(awaitState { !it.search.isActive }.rows).hasSize(3)
     }
 }

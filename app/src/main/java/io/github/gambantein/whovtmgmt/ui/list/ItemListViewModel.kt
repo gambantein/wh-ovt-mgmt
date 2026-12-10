@@ -5,6 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.gambantein.whovtmgmt.data.ItemRepository
+import io.github.gambantein.whovtmgmt.data.TagRepository
+import io.github.gambantein.whovtmgmt.domain.ItemSearch
+import io.github.gambantein.whovtmgmt.domain.SearchCriteria
+import io.github.gambantein.whovtmgmt.domain.model.Tag
 import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
 import io.github.gambantein.whovtmgmt.domain.ItemSorter
 import io.github.gambantein.whovtmgmt.domain.model.Column
@@ -35,6 +39,9 @@ data class ItemListUiState(
     val barcodeFilter: String? = null,
     val unregisteredBarcode: ScannedCode? = null,
     val scrollTarget: Long? = null,
+    /** 検索条件（設計書 3.11） */
+    val search: SearchCriteria = SearchCriteria(),
+    val tags: List<Tag> = emptyList(),
 )
 
 sealed interface ListEvent {
@@ -46,6 +53,7 @@ sealed interface ListEvent {
 class ItemListViewModel @Inject constructor(
     private val repository: ItemRepository,
     private val settingsRepository: ListSettingsRepository,
+    tagRepository: TagRepository,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
@@ -54,30 +62,39 @@ class ItemListViewModel @Inject constructor(
     private val barcodeFilter: StateFlow<String?> = savedState.getStateFlow(KEY_FILTER, null)
     private val unregistered = MutableStateFlow<ScannedCode?>(null)
     private val scrollTarget = MutableStateFlow<Long?>(null)
+    private val search = MutableStateFlow(SearchCriteria())
 
     private val _events = Channel<ListEvent>(Channel.BUFFERED)
     val events: Flow<ListEvent> = _events.receiveAsFlow()
 
     private val transient = combine(unregistered, scrollTarget) { u, s -> u to s }
+    private val searchAndTags = combine(search, tagRepository.observeAll()) { s, t -> s to t }
 
     val uiState: StateFlow<ItemListUiState> = combine(
         repository.observeAll(),
         settingsRepository.settings,
         combine(selectedId, detailId, barcodeFilter) { s, d, f -> Triple(s, d, f) },
         transient,
-    ) { items, settings, (selected, detail, filter), (unreg, scroll) ->
-        val filtered = if (filter == null) items else items.filter { it.barcode == filter }
+        searchAndTags,
+    ) { items, settings, (selected, detail, filter), (unreg, scroll), (criteria, tags) ->
+        // スキャン検索の絞り込みと検索条件は、どちらも満たすものを出す
+        val byBarcode = if (filter == null) items else items.filter { it.barcode == filter }
+        val filtered = ItemSearch.filter(byBarcode, criteria)
         val ids = items.mapTo(HashSet()) { it.id }
+        val visible = filtered.mapTo(HashSet()) { it.id }
         ItemListUiState(
             loaded = true,
             rows = ItemSorter.sort(filtered, settings.sortKey, settings.ascending),
             totalCount = items.size,
-            selectedItemId = selected?.takeIf { it in ids },
+            // 検索で見えなくなった行の選択は外す
+            selectedItemId = selected?.takeIf { it in visible },
             settings = settings,
             showDetailFor = detail?.takeIf { it in ids },
             barcodeFilter = filter,
             unregisteredBarcode = unreg,
             scrollTarget = scroll,
+            search = criteria,
+            tags = tags,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ItemListUiState())
 
@@ -113,6 +130,15 @@ class ItemListViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** 検索（F20）。条件をすべて満たすもの（AND）を出す */
+    fun applySearch(criteria: SearchCriteria) {
+        if (criteria.isValid) search.value = criteria
+    }
+
+    fun clearSearch() {
+        search.value = SearchCriteria()
     }
 
     fun clearFilter() {
