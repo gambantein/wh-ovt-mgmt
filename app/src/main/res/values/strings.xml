@@ -65,6 +65,8 @@
     <string name="form_title_edit">品物編集</string>
     <string name="save">保存</string>
     <string name="take_and_save">撮影して保存</string>
+    <string name="save_without_photo">写真なしで保存</string>
+    <string name="take_photo">写真を撮る</string>
     <string name="pick_text">写真から文字を拾う</string>
     <string name="retake_photo">写真を撮り直す</string>
     <string name="required_label">%1$s *</string>

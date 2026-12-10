@@ -159,7 +159,19 @@ fun ItemFormScreen(
         },
         bottomBar = {
             Surface(shadowElevation = 4.dp) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val enabled = state.initialized && !state.saving && !state.processingPhoto
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // 入力から追加（F2）は、写真を撮らずに保存することもできる（設計書 Q4）
+                    if (onTakeAndSave != null) {
+                        OutlinedButton(
+                            onClick = viewModel::requestSave,
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f).height(56.dp),
+                        ) { Text(stringResource(R.string.save_without_photo), maxLines = 1) }
+                    }
                     Button(
                         onClick = {
                             if (onTakeAndSave != null) {
@@ -168,8 +180,8 @@ fun ItemFormScreen(
                                 viewModel.requestSave()
                             }
                         },
-                        enabled = state.initialized && !state.saving && !state.processingPhoto,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).height(56.dp),
                     ) {
                         if (state.saving) {
                             CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
@@ -194,7 +206,8 @@ fun ItemFormScreen(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            draft.currentPhoto?.let { photo ->
+            val photo = draft.currentPhoto
+            if (photo != null) {
                 PhotoRow(
                     photoPath = photo,
                     emphasizePick = draft.officialName.isBlank(),
@@ -202,6 +215,13 @@ fun ItemFormScreen(
                     onPickText = onPickText,
                     onRetake = onRetake,
                 )
+            } else if (onRetake != null) {
+                // 写真なしで登録した品物は、編集からあとで写真を撮れる
+                OutlinedButton(onClick = onRetake, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Icon(Icons.Filled.PhotoCamera, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.take_photo))
+                }
             }
 
             // バーコード欄：読み取った値で下の名前欄が埋まるため先頭に置く（設計書 5.5）

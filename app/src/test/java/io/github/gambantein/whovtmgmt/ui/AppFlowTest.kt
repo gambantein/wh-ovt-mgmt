@@ -208,6 +208,29 @@ class AppFlowTest {
         assertThat(compose.onAllNodes(hasText("C-01-01")).fetchSemanticsNodes()).isEmpty()
     }
 
+    @Test
+    fun addFromFormCanSaveWithoutPhotoAndAddPhotoLater() {
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        compose.onNode(hasText("商品名正式名称 *")).performTextInput("六角ナット M8")
+        screenshot(compose.onRoot(), "10_add_without_photo")
+        compose.onNodeWithText("写真なしで保存").performClick()
+
+        // 一覧に戻り、新しい行が選ばれている。写真はない
+        waitForText("保存しました")
+        val saved = runBlocking { repository.observeAll().first().single { it.officialName == "六角ナット M8" } }
+        assertThat(saved.photoPath).isNull()
+        assertThat(saved.quantity).isEqualTo(1)
+
+        // 編集画面では「写真を撮る」が出る
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("写真なし")
+        compose.onNodeWithText("編集").performClick()
+        waitForText("写真を撮る")
+    }
+
     private fun waitForText(text: String) {
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     }
