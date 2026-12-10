@@ -1,0 +1,74 @@
+package io.github.gambantein.whovtmgmt.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+
+/** 設計書 3.3 */
+@Dao
+interface ItemDao {
+    @Query("SELECT * FROM items")
+    fun observeAll(): Flow<List<ItemEntity>>
+
+    @Query("SELECT * FROM items WHERE id = :id")
+    fun observeById(id: Long): Flow<ItemEntity?>
+
+    @Query("SELECT * FROM items WHERE id = :id")
+    suspend fun getById(id: Long): ItemEntity?
+
+    /** スキャン検索・重複の確認 */
+    @Query("SELECT * FROM items WHERE barcode = :barcode")
+    suspend fun findByBarcode(barcode: String): List<ItemEntity>
+
+    @Query("SELECT photo_path FROM items WHERE photo_path IS NOT NULL")
+    suspend fun allPhotoPaths(): List<String>
+
+    /** 入力候補：登録済みのメーカー名（削除した品物の分もバーコード台帳から拾う） */
+    @Query(
+        """SELECT maker FROM items WHERE maker != ''
+           UNION SELECT maker FROM barcode_master WHERE maker != ''
+           ORDER BY maker""",
+    )
+    fun observeMakers(): Flow<List<String>>
+
+    /** 入力候補：登録済みのアドレス */
+    @Query("SELECT DISTINCT address FROM items WHERE address != '' ORDER BY address")
+    fun observeAddresses(): Flow<List<String>>
+
+    @Insert
+    suspend fun insert(item: ItemEntity): Long
+
+    @Update
+    suspend fun update(item: ItemEntity): Int
+
+    @Query("DELETE FROM items WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    /** 入庫：数量+1 と入庫日更新を1文で原子的に実行（連打・競合対策） */
+    @Query(
+        """UPDATE items SET quantity = quantity + 1,
+           inbound_date = :today, updated_at = :now WHERE id = :id""",
+    )
+    suspend fun stockIn(id: Long, today: LocalDate, now: Long): Int
+
+    /** 出庫：数量が1以上のときだけ減らす。更新件数0なら在庫なし */
+    @Query(
+        """UPDATE items SET quantity = quantity - 1,
+           outbound_date = :today, updated_at = :now
+           WHERE id = :id AND quantity > 0""",
+    )
+    suspend fun stockOut(id: Long, today: LocalDate, now: Long): Int
+}
+
+@Dao
+interface BarcodeMasterDao {
+    @Query("SELECT * FROM barcode_master WHERE barcode = :barcode")
+    suspend fun find(barcode: String): BarcodeMasterEntity?
+
+    @Upsert
+    suspend fun upsert(entry: BarcodeMasterEntity)
+}

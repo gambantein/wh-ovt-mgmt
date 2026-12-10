@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">倉庫在庫管理</string>
+
+    <!-- SC-01 品物一覧 -->
+    <string name="list_title">在庫一覧</string>
+    <string name="action_sort">並べ替え</string>
+    <string name="action_display_settings">表示設定</string>
+    <string name="action_scan">スキャン</string>
+    <string name="action_detail">詳細</string>
+    <string name="action_add">追加</string>
+    <string name="add_from_photo">撮影から追加</string>
+    <string name="add_from_form">入力から追加</string>
+    <string name="list_empty">品物がまだ登録されていません。\n＋から追加してください。</string>
+    <string name="row_dates">入庫 %1$s　出庫 %2$s</string>
+    <string name="row_inbound">入庫 %1$s</string>
+    <string name="row_outbound">出庫 %1$s</string>
+    <string name="sort_header">並べ替え</string>
+    <string name="sort_ascending_cd">昇順</string>
+    <string name="sort_descending_cd">降順</string>
+    <string name="column_official_name">商品名正式名称</string>
+    <string name="column_short_name">商品名略称</string>
+    <string name="column_maker">メーカー名</string>
+    <string name="column_outbound_date">出庫日</string>
+    <string name="column_inbound_date">入庫日</string>
+    <string name="display_settings_title">一覧に表示する項目</string>
+    <string name="filter_barcode">%1$s で絞り込み中</string>
+    <string name="clear_filter_cd">絞り込みを解除</string>
+    <string name="deleted">削除しました</string>
+    <string name="saved">保存しました</string>
+
+    <!-- SC-09 未登録の確認 -->
+    <string name="unregistered_title">未登録のバーコード</string>
+    <string name="unregistered_message">このバーコードの品物は登録されていません。新しく登録しますか？</string>
+    <string name="register_new">新しく登録</string>
+    <string name="cancel">キャンセル</string>
+
+    <!-- SC-05 詳細 -->
+    <string name="detail_title">詳細</string>
+    <string name="field_address">アドレス</string>
+    <string name="field_inbound_date">入庫日</string>
+    <string name="field_outbound_date">出庫日</string>
+    <string name="field_quantity">数量</string>
+    <string name="field_note">備考</string>
+    <string name="field_barcode">バーコード</string>
+    <string name="no_photo">写真なし</string>
+    <string name="photo_cd">商品写真</string>
+    <string name="stock_in">入庫 ＋1</string>
+    <string name="stock_out">出庫 −1</string>
+    <string name="stock_in_done">入庫しました（数量: %1$d）</string>
+    <string name="stock_out_done">出庫しました（数量: %1$d）</string>
+    <string name="stock_out_empty">在庫がありません</string>
+    <string name="edit">編集</string>
+    <string name="delete">削除</string>
+    <string name="close">閉じる</string>
+
+    <!-- SC-07 削除確認 / SC-06 写真拡大 -->
+    <string name="delete_confirm_title">削除の確認</string>
+    <string name="delete_confirm_message">「%1$s」を削除しますか？\n写真も削除され、元に戻せません。</string>
+    <string name="delete_confirm">削除する</string>
+    <string name="pinch_zoom">ピンチで拡大・縮小</string>
+
+    <!-- SC-04 品物登録・編集 -->
+    <string name="form_title_add">品物登録</string>
+    <string name="form_title_edit">品物編集</string>
+    <string name="save">保存</string>
+    <string name="take_and_save">撮影して保存</string>
+    <string name="pick_text">写真から文字を拾う</string>
+    <string name="retake_photo">写真を撮り直す</string>
+    <string name="required_label">%1$s *</string>
+    <string name="error_official_name_required">商品名正式名称を入力してください</string>
+    <string name="barcode_scan_cd">バーコードを読み取る</string>
+    <string name="barcode_clear_cd">バーコードを消す</string>
+    <string name="barcode_invalid">バーコードが正しくありません。JAN は 8 桁か 13 桁（UPC は 12 桁）で、チェックデジットが合っているか確認してください</string>
+    <string name="autofilled">登録済みの情報を入力しました</string>
+    <string name="overwrite">上書きする</string>
+    <string name="duplicate_found">このバーコードの品物が %1$d 件登録されています</string>
+    <string name="open_existing">既存の品物を開く</string>
+    <string name="barcode_candidates_title">写真から読み取ったバーコード（1つ選んでください）</string>
+    <string name="date_clear_cd">日付を消す</string>
+    <string name="date_pick_cd">日付を選ぶ</string>
+    <string name="qty_minus_cd">1 減らす</string>
+    <string name="qty_plus_cd">1 増やす</string>
+    <string name="discard_title">入力内容を破棄しますか？</string>
+    <string name="discard">破棄する</string>
+    <string name="keep_editing">編集を続ける</string>
+    <string name="ok">OK</string>
+    <string name="save_failed">保存できませんでした。もう一度お試しください</string>
+    <string name="back_cd">戻る</string>
+
+    <!-- SC-03 撮影 -->
+    <string name="flash_auto_cd">フラッシュ: 自動</string>
+    <string name="flash_on_cd">フラッシュ: ON</string>
+    <string name="flash_off_cd">フラッシュ: OFF</string>
+    <string name="shutter_cd">撮影</string>
+    <string name="retake">撮り直す</string>
+    <string name="use_photo">この写真を使う</string>
+    <string name="camera_permission_title">カメラの使用を許可してください</string>
+    <string name="camera_permission_message">品物の写真やバーコードを撮るためにカメラを使います。</string>
+    <string name="camera_permission_request">許可する</string>
+    <string name="camera_permission_settings">設定を開く</string>
+    <string name="capture_failed">撮影できませんでした。もう一度お試しください</string>
+
+    <!-- SC-08 バーコードスキャン -->
+    <string name="scan_title">バーコードを読み取る</string>
+    <string name="scan_hint">JAN・QR を枠に合わせてください</string>
+    <string name="torch_cd">ライト</string>
+    <string name="manual_input">番号を手入力</string>
+    <string name="manual_input_label">バーコードの番号</string>
+    <string name="confirm">確定</string>
+
+    <!-- SC-10 写真から文字を拾う -->
+    <string name="text_pick_title">写真から文字を拾う</string>
+    <string name="text_pick_hint">枠をタップして選んでください</string>
+    <string name="text_pick_loading">文字を読み取っています…</string>
+    <string name="text_pick_none">文字が見つかりませんでした。明るい場所で、文字が大きく写るように撮り直してください。</string>
+    <string name="text_pick_failed">文字を読み取れませんでした</string>
+    <string name="picked_text">選んだ文字</string>
+    <string name="to_official_name">正式名称へ</string>
+    <string name="to_short_name">略称へ</string>
+    <string name="to_maker">メーカー名へ</string>
+    <string name="clear_selection">選択をやめる</string>
+    <string name="done">完了</string>
+    <string name="insert_conflict_title">「%1$s」に文字が入っています</string>
+    <string name="replace">置き換える</string>
+    <string name="append">後ろに足す</string>
+    <string name="inserted_to">%1$sに入れました</string>
+</resources>

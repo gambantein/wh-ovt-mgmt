@@ -1,0 +1,227 @@
+package io.github.gambantein.whovtmgmt.ui
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import com.google.common.truth.Truth.assertThat
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import io.github.gambantein.whovtmgmt.MainActivity
+import io.github.gambantein.whovtmgmt.data.ItemRepository
+import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.LocalDate
+import javax.inject.Inject
+
+/**
+ * 設計書 9章 UI テスト（カメラを使わない流れ）。
+ * Robolectric 上でアプリ全体（画面遷移・ViewModel・Room）を動かして確かめる。
+ * 画面の画像を build/screenshots に保存する。
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AppFlowTest {
+
+    @get:Rule(order = 0)
+    val hilt = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Inject
+    lateinit var repository: ItemRepository
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        runBlocking {
+            repository.insert(
+                ItemDraft(
+                    officialName = "ステンレスボルト M6×20 六角", shortName = "SUSボルトM6", maker = "山田製作所",
+                    inboundDate = LocalDate.of(2026, 12, 1), outboundDate = LocalDate.of(2026, 12, 8), quantity = 12,
+                    address = "A-01-03",
+                ),
+                null,
+            )
+            repository.insert(
+                ItemDraft(
+                    officialName = "ナイロンナット M6", shortName = "ナイロンN", maker = "佐藤工業",
+                    inboundDate = LocalDate.of(2026, 11, 20), quantity = 40, address = "A-01-04",
+                    note = "箱入り（100個／箱）", barcode = "4512345678906", barcodeFormat = "JAN",
+                ),
+                null,
+            )
+            repository.insert(
+                ItemDraft(
+                    officialName = "結束バンド 200mm 100本入", shortName = "結束200", maker = "北川化成",
+                    inboundDate = LocalDate.of(2026, 10, 12), quantity = 1, address = "C-01-01",
+                ),
+                null,
+            )
+        }
+        waitForText("ナイロンナット M6")
+    }
+
+    @Test
+    fun selectRowOpensDetailAndStockInOut() {
+        // 未選択のあいだは「詳細」を押しても何も開かない
+        compose.onNodeWithText("詳細").performClick()
+        assertThat(compose.onAllNodes(isDialog()).fetchSemanticsNodes()).isEmpty()
+
+        compose.onNodeWithText("ナイロンナット M6").performClick()
+        screenshot(compose.onRoot(), "01_list_selected")
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("箱入り（100個／箱）")
+
+        compose.onNodeWithText("入庫 ＋1").performClick()
+        waitForText("入庫しました（数量: 41）")
+        screenshot(compose.onNode(isDialog()), "02_detail_stock_in")
+        compose.onNodeWithText("出庫 −1").performClick()
+        waitForText("出庫しました（数量: 40）")
+
+        val item = runBlocking { repository.findByBarcode("4512345678906").single() }
+        assertThat(item.quantity).isEqualTo(40)
+        assertThat(item.inboundDate).isEqualTo(LocalDate.of(2026, 12, 10))
+        assertThat(item.outboundDate).isEqualTo(LocalDate.of(2026, 12, 10))
+
+        // 閉じても選択は残る
+        compose.onNodeWithText("閉じる").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun stockOutIsDisabledAtZero() {
+        val id = runBlocking { repository.observeAll().first().first { it.officialName.startsWith("結束バンド") }.id }
+        runBlocking { repository.stockOut(id) }
+        compose.onNodeWithText("結束バンド 200mm 100本入").performClick()
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("出庫 −1")
+        compose.onNodeWithText("出庫 −1").performClick()
+        compose.waitForIdle()
+        assertThat(runBlocking { repository.getById(id)!!.quantity }).isEqualTo(0)
+    }
+
+    @Test
+    fun editFromDetailUpdatesItemAndReturnsToDetail() {
+        compose.onNodeWithText("ナイロンナット M6").performClick()
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("編集")
+        compose.onNodeWithText("編集").performClick()
+        waitForText("品物編集")
+        screenshot(compose.onRoot(), "03_edit_form")
+        compose.onNode(hasText("ナイロンN")).performTextReplacement("ナイロンナット6")
+        compose.onNodeWithText("保存").performClick()
+        // 保存すると詳細ダイアログに戻り、新しい値を表示する
+        waitForText("ナイロンナット6")
+        assertThat(compose.onAllNodes(isDialog()).fetchSemanticsNodes()).isNotEmpty()
+    }
+
+    @Test
+    fun deleteRemovesItemAndClearsSelection() {
+        compose.onNodeWithText("ステンレスボルト M6×20 六角").performClick()
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("削除")
+        compose.onNodeWithText("削除").performClick()
+        waitForText("削除する")
+        screenshot(compose.onAllNodes(isDialog())[1], "04_delete_confirm")
+        compose.onNodeWithText("削除する").performClick()
+        waitForText("削除しました")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("ステンレスボルト M6×20 六角")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun sortMenuTogglesDirectionAndDisplaySettingsHideColumns() {
+        compose.onNodeWithContentDescription("並べ替え").performClick()
+        compose.onNodeWithText("入庫日").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("並べ替え").performClick()
+        compose.onNodeWithText("入庫日").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("並べ替え").performClick()
+        waitForContentDescription("降順")
+        screenshot(compose.onRoot(), "05_sort_menu")
+        compose.onNodeWithText("入庫日").performClick() // 閉じるために選び直す（昇順に戻る）
+
+        compose.onNodeWithContentDescription("表示設定").performClick()
+        waitForText("一覧に表示する項目")
+        compose.onNodeWithText("出庫日").performClick()
+        compose.waitForIdle()
+        screenshot(compose.onRoot(), "06_display_settings")
+    }
+
+    @Test
+    fun addFromFormRequiresOfficialName() {
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        screenshot(compose.onRoot(), "07_add_menu")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        // 入庫日＝今日、数量＝1 が最初から入る
+        waitForText("2026/12/10")
+        compose.onNodeWithText("撮影して保存").performClick()
+        waitForText("商品名正式名称を入力してください")
+        screenshot(compose.onRoot(), "08_add_form_validation")
+    }
+
+    @Test
+    fun makerAndAddressSuggestRegisteredValues() {
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+
+        // メーカー名：「佐藤」と打つと「佐藤工業」が候補に出て、選ぶと入る
+        compose.onNode(hasText("メーカー名")).performTextInput("佐藤")
+        waitForText("佐藤工業")
+        screenshot(compose.onRoot(), "09_maker_suggestion")
+        compose.onNodeWithText("佐藤工業").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("メーカー名") and hasText("佐藤工業")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // アドレス：全角で「Ａ－０１」と打っても候補が出る
+        compose.onNode(hasText("アドレス")).performTextInput("Ａ－０１")
+        waitForText("A-01-03")
+        waitForText("A-01-04")
+        assertThat(compose.onAllNodes(hasText("C-01-01")).fetchSemanticsNodes()).isEmpty()
+    }
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun waitForContentDescription(text: String) {
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun screenshot(node: SemanticsNodeInteraction, name: String) {
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            node.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+}
