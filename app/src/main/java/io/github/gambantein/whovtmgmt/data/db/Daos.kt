@@ -42,6 +42,16 @@ interface ItemDao {
     @Insert
     suspend fun insert(item: ItemEntity): Long
 
+    // バックアップ・復元・CSV（設計書 3.7・3.8）
+    @Query("SELECT * FROM items ORDER BY id")
+    suspend fun getAll(): List<ItemEntity>
+
+    @Insert
+    suspend fun insertAll(items: List<ItemEntity>)
+
+    @Query("DELETE FROM items")
+    suspend fun deleteAll()
+
     @Update
     suspend fun update(item: ItemEntity): Int
 
@@ -71,4 +81,13 @@ interface BarcodeMasterDao {
 
     @Upsert
     suspend fun upsert(entry: BarcodeMasterEntity)
+
+    @Query("SELECT * FROM barcode_master ORDER BY barcode")
+    suspend fun getAll(): List<BarcodeMasterEntity>
+
+    @Insert
+    suspend fun insertAll(entries: List<BarcodeMasterEntity>)
+
+    @Query("DELETE FROM barcode_master")
+    suspend fun deleteAll()
 }

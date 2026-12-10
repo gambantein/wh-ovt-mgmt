@@ -18,6 +18,7 @@ import io.github.gambantein.whovtmgmt.domain.model.AddFlow
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
 import io.github.gambantein.whovtmgmt.ui.camera.CameraScreen
+import io.github.gambantein.whovtmgmt.ui.data.DataManagementScreen
 import io.github.gambantein.whovtmgmt.ui.form.AddItemViewModel
 import io.github.gambantein.whovtmgmt.ui.form.EditItemViewModel
 import io.github.gambantein.whovtmgmt.ui.form.ItemFormScreen
@@ -36,6 +37,7 @@ import android.net.Uri
 private object Routes {
     const val LIST = "list"
     const val SCAN_SEARCH = "scan_search"
+    const val DATA = "data"
 
     // F1 撮影から追加：撮影 → 入力 → 保存
     const val ADD_PHOTO = "add_photo"
@@ -75,7 +77,13 @@ fun AppNavHost(nav: NavHostController = rememberNavController()) {
                 onScan = { nav.navigate(Routes.SCAN_SEARCH) },
                 onEdit = { id -> nav.navigate(Routes.edit(id)) },
                 onRegisterBarcode = { code -> nav.navigate(Routes.addForm(code)) },
+                onOpenDataManagement = { nav.navigate(Routes.DATA) },
             )
+        }
+
+        // F15〜F18 データの管理
+        composable(Routes.DATA) { entry ->
+            DataManagementScreen(viewModel = hiltViewModel(entry), onBack = { nav.popBackStack() })
         }
 
         // F13 スキャン検索

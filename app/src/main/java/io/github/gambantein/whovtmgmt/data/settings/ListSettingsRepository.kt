@@ -34,6 +34,16 @@ class ListSettingsRepository @Inject constructor(private val dataStore: DataStor
         }
     }
 
+    /** 復元（F16）：並べ替えと表示設定をまとめて置き換える */
+    suspend fun replace(settings: ListSettings) {
+        dataStore.edit { prefs ->
+            prefs[SORT_KEY] = settings.sortKey.name
+            prefs[SORT_ASCENDING] = settings.ascending
+            val visible = settings.visibleColumns.ifEmpty { setOf(Column.OFFICIAL_NAME) }
+            Column.entries.forEach { prefs[showKey(it)] = it in visible }
+        }
+    }
+
     /** 最低1項目は表示する。最後の1つは OFF にしない */
     suspend fun setColumnVisible(column: Column, visible: Boolean) {
         dataStore.edit { prefs ->

@@ -231,6 +231,17 @@ class AppFlowTest {
         waitForText("写真を撮る")
     }
 
+    @Test
+    fun dataManagementShowsBackupCsvAndAutoBackup() {
+        compose.onNodeWithContentDescription("その他").performClick()
+        compose.onNodeWithText("データの管理").performClick()
+        waitForText("品物 3件・写真 0枚")
+        waitForText("バックアップを作る")
+        waitForText("CSV を書き出す")
+        waitForText("自動バックアップ")
+        screenshot(compose.onRoot(), "11_data_management")
+    }
+
     private fun waitForText(text: String) {
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     }

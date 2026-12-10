@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckBox
@@ -97,6 +99,7 @@ fun ItemListScreen(
     onScan: () -> Unit,
     onEdit: (Long) -> Unit,
     onRegisterBarcode: (ScannedCode) -> Unit,
+    onOpenDataManagement: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val resources = LocalResources.current
@@ -105,6 +108,7 @@ fun ItemListScreen(
     var sortMenu by remember { mutableStateOf(false) }
     var settingsSheet by rememberSaveable { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -151,6 +155,21 @@ fun ItemListScreen(
                     }
                     IconButton(onClick = { settingsSheet = true }) {
                         Icon(Icons.Filled.Tune, stringResource(R.string.action_display_settings))
+                    }
+                    Box {
+                        IconButton(onClick = { moreMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, stringResource(R.string.more_cd))
+                        }
+                        DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.data_title)) },
+                                leadingIcon = { Icon(Icons.Filled.Backup, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    onOpenDataManagement()
+                                },
+                            )
+                        }
                     }
                 },
             )

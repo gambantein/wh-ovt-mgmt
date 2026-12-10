@@ -3,6 +3,7 @@ package io.github.gambantein.whovtmgmt
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
 import io.github.gambantein.whovtmgmt.data.ItemRepository
+import io.github.gambantein.whovtmgmt.data.backup.AutoBackupScheduler
 import io.github.gambantein.whovtmgmt.data.photo.PhotoStorage
 import io.github.gambantein.whovtmgmt.di.ApplicationScope
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,7 @@ class WarehouseApp : Application() {
     @Inject lateinit var itemRepository: ItemRepository
     @Inject lateinit var photoStorage: PhotoStorage
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
+    @Inject lateinit var autoBackupScheduler: AutoBackupScheduler
 
     override fun onCreate() {
         super.onCreate()
@@ -22,5 +24,7 @@ class WarehouseApp : Application() {
         appScope.launch {
             runCatching { photoStorage.cleanup(itemRepository.allPhotoPaths(), olderThan = startedAt) }
         }
+        // 設計書 3.9: 自動バックアップの次の予定を登録し直す（設定の変更・アプリの更新に追従）
+        appScope.launch { runCatching { autoBackupScheduler.reschedule() } }
     }
 }
