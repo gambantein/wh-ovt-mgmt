@@ -1,6 +1,7 @@
 package io.github.gambantein.whovtmgmt.data.book
 
 import io.github.gambantein.whovtmgmt.domain.model.PartialDate
+import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -14,14 +15,40 @@ object BookText {
     private const val MAX_AUTHOR_COUNT = 3
 
     /**
-     * 書籍名に巻数を付ける（例：「ゆらぎ荘の幽奈さん」＋「17」→「ゆらぎ荘の幽奈さん 17」）。
-     * 「: hardcover」のようにコロンで始まるものは装丁などの説明なので付けない。
+     * 書籍名を「書籍名 巻数 サブタイトル」の順に組み立てる（設計書 3.13）。
+     * - 図書館の書き方「書籍名 : サブタイトル. 巻」（例：「1Q84 : [a novel]. BOOK2前編」）は分けて並べ直す。
+     * - 巻数のうち、「: hardcover」（装丁の説明）や「む-5-29」（文庫の番号）は付けない。
+     * - 書籍名がすでに巻数で終わっていれば、巻数は重ねない。
      */
-    fun title(title: String, volume: String?): String {
-        val t = title.trim()
+    fun title(rawTitle: String, volume: String?, subtitle: String? = null): String {
+        val isbd = splitIsbd(rawTitle.trim())
+        val vol = cleanVolume(volume) ?: isbd.part
+        val sub = subtitle?.trim()?.takeIf { it.isNotEmpty() } ?: isbd.subtitle
+        val parts = buildList {
+            add(isbd.main)
+            if (vol != null && !isbd.main.endsWith(vol)) add(vol)
+            if (sub != null && sub != isbd.main) add(sub)
+        }
+        return parts.joinToString(" ").take(MAX_TITLE)
+    }
+
+    private data class Isbd(val main: String, val subtitle: String?, val part: String?)
+
+    private fun splitIsbd(raw: String): Isbd {
+        val colon = raw.indexOf(" : ")
+        if (colon < 0) return Isbd(raw, null, null)
+        val main = raw.substring(0, colon).trim()
+        val rest = raw.substring(colon + 3)
+        val dot = rest.indexOf(". ")
+        val sub = (if (dot >= 0) rest.substring(0, dot) else rest).trim().removeSurrounding("[", "]").trim()
+        val part = if (dot >= 0) rest.substring(dot + 2).trim().ifEmpty { null } else null
+        return Isbd(main, sub.ifEmpty { null }, part)
+    }
+
+    private fun cleanVolume(volume: String?): String? {
         val v = volume?.trim().orEmpty()
-        val full = if (v.isEmpty() || v.startsWith(":") || t.endsWith(v)) t else "$t $v"
-        return full.take(MAX_TITLE)
+        if (v.isEmpty() || v.startsWith(":") || BUNKO_NUMBER.matches(v)) return null
+        return v
     }
 
     /**
@@ -44,13 +71,19 @@ object BookText {
     fun publisher(name: String?): String = name?.trim().orEmpty().take(MAX_PUBLISHER)
 
     private fun formatName(raw: String): String {
-        val parts = raw.split(",").map { it.trim() }
+        val parts = raw.split(NAME_SEPARATOR).map { it.trim() }
             .filter { it.isNotEmpty() && !LIFE_DATES.matches(it) }
         if (parts.isEmpty()) return ""
         if (parts.size == 1) return parts[0]
         val (family, given) = parts[0] to parts[1]
         return if (CJK.containsMatchIn(family + given)) family + given else "$given $family"
     }
+
+    /** 「姓, 名」「姓／名」の区切り */
+    private val NAME_SEPARATOR = Regex("""[,，／]""")
+
+    /** 文庫の番号（例：「む-5-29」「A-12」） */
+    private val BUNKO_NUMBER = Regex("""^[\p{InHiragana}\p{InKatakana}A-Za-z]{1,3}-\d+(-\d+)*$""")
 
     /** 「1949-」「1949-2010」「19th cent.」などの生没年 */
     private val LIFE_DATES = Regex("""\d{3,4}\??-?(\d{3,4})?\??|\d{1,2}(st|nd|rd|th) cent\.?""")
@@ -156,13 +189,60 @@ object GoogleBooksParser {
             if (title.isEmpty()) continue
             val authors = info.optJSONArray("authors")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             return BookInfo(
-                title = BookText.title(title, null),
+                title = BookText.title(title, null, info.optString("subtitle")),
                 authors = BookText.authors(authors),
                 publisher = BookText.publisher(info.optString("publisher")),
                 published = PartialDate.parseLoose(info.optString("publishedDate")),
                 source = BookSource.GOOGLE_BOOKS,
+                coverUrl = coverUrl(info.optJSONObject("imageLinks")),
             )
         }
         return null
+    }
+
+    /** いちばん大きい画像を使う。http は https に直し、ページのめくれ（edge=curl）は外す */
+    private fun coverUrl(links: JSONObject?): String? {
+        links ?: return null
+        val url = listOf("extraLarge", "large", "medium", "small", "thumbnail", "smallThumbnail")
+            .firstNotNullOfOrNull { key -> links.optString(key).takeIf { it.isNotBlank() } } ?: return null
+        return url.replaceFirst("http://", "https://").replace("&edge=curl", "")
+            .takeIf { it.startsWith("https://") }
+    }
+}
+
+/**
+ * openBD（`https://api.openbd.jp/v1/get?isbn=…`）の結果を読む。
+ * 答えは配列で、見つからないときは `[null]`。
+ * 書籍名・サブタイトル・巻数・著者は ONIX（詳しい書誌）から、なければ summary（要約）から取る。
+ * summary.volume は文庫の番号が入ることがあるので使わない。
+ */
+object OpenBdParser {
+    fun parse(json: String): BookInfo? {
+        val array = JSONArray(json)
+        val o = (if (array.length() > 0) array.optJSONObject(0) else null) ?: return null
+        val summary = o.optJSONObject("summary") ?: JSONObject()
+        val onix = o.optJSONObject("onix")
+        val detail = onix?.optJSONObject("DescriptiveDetail")
+        val element = detail?.optJSONObject("TitleDetail")?.let { td ->
+            td.optJSONObject("TitleElement") ?: td.optJSONArray("TitleElement")?.optJSONObject(0)
+        }
+        val rawTitle = element?.optJSONObject("TitleText")?.optString("content").orEmpty().ifBlank { summary.optString("title") }
+        if (rawTitle.isBlank()) return null
+        val names = detail?.optJSONArray("Contributor")?.let { list ->
+            (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optJSONObject("PersonName")?.optString("content") }
+        }.orEmpty().ifEmpty { summary.optString("author").split(Regex("""\s+""")).filter { it.isNotBlank() && it != "ほか" } }
+        val publishing = onix?.optJSONObject("PublishingDetail")
+        val publisher = summary.optString("publisher").ifBlank { publishing?.optJSONObject("Imprint")?.optString("ImprintName").orEmpty() }
+        val pubdate = summary.optString("pubdate").ifBlank {
+            publishing?.optJSONArray("PublishingDate")?.optJSONObject(0)?.optString("Date").orEmpty()
+        }
+        return BookInfo(
+            title = BookText.title(rawTitle, element?.optString("PartNumber"), element?.optJSONObject("Subtitle")?.optString("content")),
+            authors = BookText.authors(names),
+            publisher = BookText.publisher(publisher),
+            published = PartialDate.parseLoose(pubdate),
+            source = BookSource.OPENBD,
+            coverUrl = summary.optString("cover").takeIf { it.startsWith("https://") },
+        )
     }
 }

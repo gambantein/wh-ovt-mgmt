@@ -26,6 +26,7 @@ import io.github.gambantein.whovtmgmt.data.book.BookLookupResult
 import io.github.gambantein.whovtmgmt.data.book.BookSource
 import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
 import io.github.gambantein.whovtmgmt.di.FakeBookLookup
+import io.github.gambantein.whovtmgmt.di.FakeCoverDownloader
 import io.github.gambantein.whovtmgmt.domain.model.Column
 import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
 import io.github.gambantein.whovtmgmt.domain.model.ItemKind
@@ -68,6 +69,9 @@ class AppFlowTest {
 
     @Inject
     lateinit var fakeBooks: FakeBookLookup
+
+    @Inject
+    lateinit var fakeCovers: FakeCoverDownloader
 
     @Inject
     lateinit var listSettings: ListSettingsRepository
@@ -293,6 +297,37 @@ class AppFlowTest {
         waitForText("2019/08")
         waitForText("著者")
         screenshot(compose.onNode(isDialog()), "17_book_detail")
+    }
+
+    @Test
+    fun bookCoverBecomesItemPhoto() {
+        val cover = "https://cover.example/9784088820194.jpg"
+        fakeBooks.results["9784088820194"] = BookLookupResult.Found(
+            BookInfo("ゆらぎ荘の幽奈さん 17", "ミウラタダヒロ", "集英社", PartialDate(2019, 8), BookSource.OPENBD, coverUrl = cover),
+        )
+        fakeCovers.images[cover] = java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(120, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(200, 60, 60)) }
+                .compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        waitForText("写真なしで保存")
+        compose.onNodeWithContentDescription("番号を手入力").performClick()
+        compose.onNode(hasText("バーコードの番号")).performTextInput("9784088820194")
+        compose.onNodeWithText("確定").performClick()
+
+        // 表紙の画像が写真として入り、左のボタンは「撮らずに保存」になる
+        waitForText("openBDから書籍情報と表紙の画像を入力しました")
+        waitForText("撮らずに保存")
+        assertThat(fakeCovers.requested).containsExactly(cover)
+        screenshot(compose.onRoot(), "19_book_cover")
+        compose.onNodeWithText("撮らずに保存").performClick()
+        waitForText("保存しました")
+        val saved = runBlocking { repository.findByBarcode("9784088820194").single() }
+        assertThat(saved.photoPath).isNotNull()
+        assertThat(File(compose.activity.filesDir, saved.photoPath!!).length()).isGreaterThan(0L)
     }
 
     @Test

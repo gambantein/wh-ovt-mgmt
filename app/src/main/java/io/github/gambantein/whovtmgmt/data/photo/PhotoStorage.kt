@@ -43,6 +43,23 @@ class PhotoStorage @Inject constructor(@ApplicationContext private val context: 
     }
 
     /** 一時ファイルを photos/ に移し、DB に保存する相対パスを返す */
+    /**
+     * 書籍DBから取った表紙の画像を、撮影した写真と同じ一時ファイル（JPEG）にする（設計書 3.13）。
+     * 画像として読めなければ null。
+     */
+    suspend fun saveDownloadedImage(bytes: ByteArray): File? = withContext(Dispatchers.IO) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_EDGE) sample *= 2
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return@withContext null
+        val file = newCaptureFile()
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        file
+    }
+
     suspend fun commit(tempPath: String): String = withContext(Dispatchers.IO) {
         val source = resolve(tempPath)
         photosDir.mkdirs()

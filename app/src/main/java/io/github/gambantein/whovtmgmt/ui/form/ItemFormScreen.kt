@@ -87,7 +87,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import androidx.annotation.StringRes
 import io.github.gambantein.whovtmgmt.R
-import io.github.gambantein.whovtmgmt.data.book.BookSource
 import io.github.gambantein.whovtmgmt.domain.Suggestions
 import io.github.gambantein.whovtmgmt.domain.model.ItemKind
 import io.github.gambantein.whovtmgmt.domain.model.PartialDate
@@ -149,9 +148,9 @@ fun ItemFormScreen(
                 }
                 // 書籍DBから入れたときは、出典（国立国会図書館サーチなど）をお知らせに出す（設計書 3.13）
                 is FormEvent.BookFilled -> {
-                    val message = if (event.source == BookSource.NDL) R.string.book_filled_ndl else R.string.book_filled_google
+                    val message = if (event.withCover) R.string.book_filled_with_cover else R.string.book_filled
                     val result = snackbar.showSnackbar(
-                        message = resources.getString(message),
+                        message = resources.getString(message, event.source.displayName),
                         actionLabel = if (event.canOverwrite) resources.getString(R.string.overwrite) else null,
                         duration = if (event.canOverwrite) SnackbarDuration.Long else SnackbarDuration.Short,
                     )
@@ -197,7 +196,11 @@ fun ItemFormScreen(
                             onClick = viewModel::requestSave,
                             enabled = enabled,
                             modifier = Modifier.weight(1f).height(56.dp),
-                        ) { Text(stringResource(R.string.save_without_photo), maxLines = 1) }
+                        ) {
+                            // 表紙の画像が入っていれば「撮らずに保存」（その画像で保存する）
+                            val label = if (draft.currentPhoto != null) R.string.save_without_capture else R.string.save_without_photo
+                            Text(stringResource(label), maxLines = 1)
+                        }
                     }
                     Button(
                         onClick = {

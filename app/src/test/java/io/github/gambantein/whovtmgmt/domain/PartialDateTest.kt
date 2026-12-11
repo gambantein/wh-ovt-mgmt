@@ -14,6 +14,9 @@ class PartialDateTest {
         assertThat(PartialDate.parseLoose("2019年8月15日")).isEqualTo(PartialDate(2019, 8, 15))
         assertThat(PartialDate.parseLoose("2019.13")).isEqualTo(PartialDate(2019)) // ありえない月は捨てる
         assertThat(PartialDate.parseLoose("2019-02-30")).isEqualTo(PartialDate(2019, 2)) // ありえない日は捨てる
+        assertThat(PartialDate.parseLoose("201908")).isEqualTo(PartialDate(2019, 8)) // openBD
+        assertThat(PartialDate.parseLoose("20201204")).isEqualTo(PartialDate(2020, 12, 4))
+        assertThat(PartialDate.parseLoose("")).isNull()
         assertThat(PartialDate.parseLoose("不明")).isNull()
         assertThat(PartialDate.parseLoose(null)).isNull()
     }

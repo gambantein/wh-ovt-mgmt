@@ -50,11 +50,11 @@ data class PartialDate(val year: Int, val month: Int? = null, val day: Int? = nu
         }
 
         /**
-         * 書籍DBの日付を読む（例：`2019.8`・`c2009`・`2009-07-31`・`2019`）。
+         * 書籍DBの日付を読む（例：`2019.8`・`c2009`・`2009-07-31`・`201908`・`2019`）。
          * 最初に出てくる4桁の年と、それに続く月・日を使う。おかしな月・日は捨てる。
          */
         fun parseLoose(text: String?): PartialDate? {
-            val m = LOOSE.find(text.orEmpty()) ?: return null
+            val m = COMPACT.matchEntire(text?.trim().orEmpty()) ?: LOOSE.find(text.orEmpty()) ?: return null
             val year = m.groupValues[1].toInt()
             val month = m.groupValues[2].takeIf { it.isNotEmpty() }?.toInt()?.takeIf { it in 1..12 }
             val day = if (month == null) null else m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()
@@ -64,6 +64,8 @@ data class PartialDate(val year: Int, val month: Int? = null, val day: Int? = nu
         }
 
         private val ISO = Regex("""(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?""")
+        /** 区切りのない形（openBD の `201908`・`20190802`） */
+        private val COMPACT = Regex("""(\d{4})(\d{2})(\d{2})?""")
         private val LOOSE = Regex("""(?<!\d)(\d{4})(?:[.\-/年](\d{1,2}))?(?:[.\-/月](\d{1,2}))?""")
     }
 }

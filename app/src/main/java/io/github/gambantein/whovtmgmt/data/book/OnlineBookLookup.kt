@@ -39,9 +39,12 @@ class UrlConnectionGetter @Inject constructor() : HttpGetter {
 }
 
 /**
- * ISBN から書籍情報を引く（設計書 3.13）。
- * 1. 国立国会図書館サーチ（OpenSearch）を引く。混んでいる（429・503）ときは1秒待って1回だけやり直す。
- * 2. 見つからない・項目が足りない・通信できなかったときは、API キーがあれば Google Books も引き、足りない項目を埋める。
+ * ISBN から書籍情報を引く（設計書 3.13）。次の順に引き、最初に見つかった書籍DBの値を使う。
+ * 1. openBD
+ * 2. 国立国会図書館サーチ（OpenSearch）
+ * 3. Google Books（API キーを設定したときだけ）
+ * どれも、混んでいる（429・503）ときは1秒待って1回だけやり直す。
+ * 通信できなかった書籍DBは飛ばして次を引く。すべて通信できなかったときだけ「取り出せない」にする。
  */
 @Singleton
 class OnlineBookLookup(
@@ -54,25 +57,22 @@ class OnlineBookLookup(
     constructor(http: UrlConnectionGetter) : this(http, BuildConfig.GOOGLE_BOOKS_API_KEY)
 
     override suspend fun lookup(isbn13: String): BookLookupResult = withContext(Dispatchers.IO) {
-        val ndl = fetch(ndlUrl(isbn13)) { NdlBookParser.parse(it) }
-        val ndlInfo = (ndl as? Fetched.Ok)?.info
-        if (ndlInfo?.isComplete == true || googleBooksApiKey.isEmpty()) {
-            return@withContext toResult(ndlInfo, ndl)
+        val sources = buildList<Pair<String, (String) -> BookInfo?>> {
+            add(openBdUrl(isbn13) to OpenBdParser::parse)
+            add(ndlUrl(isbn13) to NdlBookParser::parse)
+            if (googleBooksApiKey.isNotEmpty()) add(googleUrl(isbn13) to GoogleBooksParser::parse)
         }
-        val google = fetch(googleUrl(isbn13)) { GoogleBooksParser.parse(it) }
-        val googleInfo = (google as? Fetched.Ok)?.info
-        when {
-            ndlInfo != null -> BookLookupResult.Found(ndlInfo.fillFrom(googleInfo))
-            googleInfo != null -> BookLookupResult.Found(googleInfo)
-            ndl is Fetched.Error && google is Fetched.Error -> BookLookupResult.Failed
-            else -> BookLookupResult.NotFound
+        var answered = false
+        for ((url, parse) in sources) {
+            when (val fetched = fetch(url, parse)) {
+                is Fetched.Ok -> {
+                    fetched.info?.let { return@withContext BookLookupResult.Found(it) }
+                    answered = true
+                }
+                Fetched.Error -> Unit
+            }
         }
-    }
-
-    private fun toResult(info: BookInfo?, fetched: Fetched): BookLookupResult = when {
-        info != null -> BookLookupResult.Found(info)
-        fetched is Fetched.Error -> BookLookupResult.Failed
-        else -> BookLookupResult.NotFound
+        if (answered) BookLookupResult.NotFound else BookLookupResult.Failed
     }
 
     private sealed interface Fetched {
@@ -97,6 +97,8 @@ class OnlineBookLookup(
         }
         return Fetched.Error
     }
+
+    private fun openBdUrl(isbn: String) = "https://api.openbd.jp/v1/get?isbn=${enc(isbn)}"
 
     private fun ndlUrl(isbn: String) = "https://ndlsearch.ndl.go.jp/api/opensearch?isbn=${enc(isbn)}"
 

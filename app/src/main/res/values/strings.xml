@@ -82,6 +82,7 @@
     <string name="save">保存</string>
     <string name="take_and_save">撮影して保存</string>
     <string name="save_without_photo">写真なしで保存</string>
+    <string name="save_without_capture">撮らずに保存</string>
     <string name="take_photo">写真を撮る</string>
     <string name="pick_text">写真から文字を拾う</string>
     <string name="retake_photo">写真を撮り直す</string>
@@ -89,8 +90,8 @@
     <string name="error_official_name_required">商品名正式名称を入力してください</string>
     <string name="error_book_title_required">書籍名を入力してください</string>
     <string name="book_looking_up">書籍情報を調べています…</string>
-    <string name="book_filled_ndl">国立国会図書館サーチから書籍情報を入力しました</string>
-    <string name="book_filled_google">Google Books から書籍情報を入力しました</string>
+    <string name="book_filled">%1$sから書籍情報を入力しました</string>
+    <string name="book_filled_with_cover">%1$sから書籍情報と表紙の画像を入力しました</string>
     <string name="book_not_found">書籍情報が見つかりませんでした。手で入力してください</string>
     <string name="book_lookup_failed">書籍情報を取り出せませんでした。通信を確かめてください</string>
     <string name="book_second_code">書籍の2段目のバーコードです。上段（978 で始まる）を読み取ってください</string>
