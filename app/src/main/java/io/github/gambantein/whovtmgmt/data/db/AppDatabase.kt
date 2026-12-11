@@ -9,7 +9,7 @@ import io.github.gambantein.whovtmgmt.domain.model.Tag
 
 @Database(
     entities = [ItemEntity::class, BarcodeMasterEntity::class, TagEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -32,6 +32,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `items` ADD COLUMN `tag_id` INTEGER")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_items_tag_id` ON `items` (`tag_id`)")
                 seedBuiltInTags(db)
+            }
+        }
+
+        /** v2 → v3：種類と製造年月日を追加（設計書 3.12）。既存の品物・台帳は「その他」になる */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("items", "barcode_master")) {
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'OTHER'")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `manufacture_date` TEXT")
+                }
             }
         }
 

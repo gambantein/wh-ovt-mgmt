@@ -7,6 +7,7 @@
 - 検討資料: [バーコード](docs/barcode-study.md)／[写真から読み取り](docs/image-recognition-study.md)／[バックアップ・復元](docs/backup-study.md)
 - テスト手順書: [docs/testing.md](docs/testing.md)（自動テストの流し方と、実機での手動テスト項目）
 - リリース手順書: [docs/release.md](docs/release.md)（署名付きリリース APK の作り方と、実機へのインストール）
+- Google Play 内部テスト版での配布手順書: [docs/play-internal-testing.md](docs/play-internal-testing.md)（AAB の作り方と、社内の人だけに Play で配る方法）
 
 ## 構成
 

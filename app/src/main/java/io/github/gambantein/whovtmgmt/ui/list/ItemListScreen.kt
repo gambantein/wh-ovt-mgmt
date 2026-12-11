@@ -85,8 +85,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.domain.model.Column as ListColumn
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.ui.common.displayOrDash
+import io.github.gambantein.whovtmgmt.ui.common.manufactureRowRes
 import io.github.gambantein.whovtmgmt.domain.model.Item
 import io.github.gambantein.whovtmgmt.domain.model.ListSettings
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
@@ -412,8 +417,14 @@ private fun ItemRow(
                 if (showAddress && item.address.isNotBlank()) add(item.address)
             }
             val tag = item.tagName?.takeIf { ListColumn.TAG in visible }
-            if (middle.isNotEmpty() || tag != null) {
+            // 種類は書籍のときだけ札を出す（その他は出さない）
+            val book = ListColumn.KIND in visible && item.kind == ItemKind.BOOK
+            if (middle.isNotEmpty() || tag != null || book) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (book) {
+                        KindLabel(stringResource(R.string.kind_book))
+                        Spacer(Modifier.width(6.dp))
+                    }
                     tag?.let {
                         TagLabel(it)
                         Spacer(Modifier.width(6.dp))
@@ -427,19 +438,40 @@ private fun ItemRow(
                     )
                 }
             }
-            val showIn = ListColumn.INBOUND_DATE in visible
-            val showOut = ListColumn.OUTBOUND_DATE in visible
-            val dates = when {
-                showIn && showOut -> stringResource(R.string.row_dates, item.inboundDate.display(), item.outboundDate.display())
-                showIn -> stringResource(R.string.row_inbound, item.inboundDate.display())
-                showOut -> stringResource(R.string.row_outbound, item.outboundDate.display())
-                else -> null
+            val dates = buildList {
+                if (ListColumn.INBOUND_DATE in visible) add(stringResource(R.string.row_inbound, item.inboundDate.display()))
+                if (ListColumn.OUTBOUND_DATE in visible) add(stringResource(R.string.row_outbound, item.outboundDate.display()))
+                // 製造年月日は、書籍なら「出版」と出す
+                if (ListColumn.MANUFACTURE_DATE in visible) {
+                    add(stringResource(item.kind.manufactureRowRes(), item.manufactureDate.displayOrDash()))
+                }
             }
-            dates?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = AppColors.Sub, maxLines = 1)
+            if (dates.isNotEmpty()) {
+                Text(
+                    dates.joinToString("　"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.Sub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
+}
+
+/** 行に出す「書籍」の札（タグの札と見分けるため塗りつぶす） */
+@Composable
+private fun KindLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        maxLines = 1,
+        modifier = Modifier
+            .background(AppColors.Main, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp),
+    )
 }
 
 /** 行に出すタグの小さな札 */
@@ -499,7 +531,8 @@ private fun SortMenu(expanded: Boolean, settings: ListSettings, onDismiss: () ->
 /** SC-02 表示設定。最後の1つは OFF にできない（設計書 5.3） */
 @Composable
 private fun DisplaySettingsSheet(settings: ListSettings, onChange: (ListColumn, Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+    // 項目が8つあり、画面が小さいと入りきらないのでスクロールできるようにする
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
         Text(
             stringResource(R.string.display_settings_title),
             style = MaterialTheme.typography.titleMedium,

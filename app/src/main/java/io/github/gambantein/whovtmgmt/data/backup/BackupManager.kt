@@ -13,7 +13,9 @@ import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
 import io.github.gambantein.whovtmgmt.domain.model.BackupManifest
 import io.github.gambantein.whovtmgmt.domain.model.BackupSummary
 import io.github.gambantein.whovtmgmt.domain.model.Column
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
 import io.github.gambantein.whovtmgmt.domain.model.ListSettings
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import io.github.gambantein.whovtmgmt.domain.model.RestoreSummary
 import io.github.gambantein.whovtmgmt.domain.model.SortKey
 import io.github.gambantein.whovtmgmt.domain.model.Tag
@@ -263,6 +265,8 @@ class BackupManager @Inject constructor(
         .put("barcode", e.barcode)
         .put("barcodeFormat", e.barcodeFormat)
         .put("tag", tagName ?: JSONObject.NULL)
+        .put("kind", e.kind)
+        .put("manufactureDate", e.manufactureDate ?: JSONObject.NULL)
         .put("createdAt", e.createdAt)
         .put("updatedAt", e.updatedAt)
 
@@ -286,6 +290,8 @@ class BackupManager @Inject constructor(
                 barcodeFormat = o.optString("barcodeFormat"),
                 createdAt = o.optLong("createdAt"),
                 updatedAt = o.optLong("updatedAt"),
+                kind = ItemKind.parse(o.optNullableString("kind")).name,
+                manufactureDate = PartialDate.parseIso(o.optNullableString("manufactureDate"))?.toIso(),
             ) to o.optNullableString("tag")
         }
     }
@@ -315,6 +321,8 @@ class BackupManager @Inject constructor(
         .put("maker", e.maker)
         .put("source", e.source)
         .put("updatedAt", e.updatedAt)
+        .put("kind", e.kind)
+        .put("manufactureDate", e.manufactureDate ?: JSONObject.NULL)
 
     private fun parseMasters(text: String): List<BarcodeMasterEntity> {
         val array = JSONArray(text)
@@ -328,6 +336,8 @@ class BackupManager @Inject constructor(
                 maker = o.optString("maker"),
                 source = o.optString("source", BarcodeMasterEntity.SOURCE_LOCAL),
                 updatedAt = o.optLong("updatedAt"),
+                kind = ItemKind.parse(o.optNullableString("kind")).name,
+                manufactureDate = PartialDate.parseIso(o.optNullableString("manufactureDate"))?.toIso(),
             )
         }.distinctBy { it.barcode }
     }
@@ -339,15 +349,17 @@ class BackupManager @Inject constructor(
 
     private fun parseSettings(o: JSONObject, formatVersion: Int): ListSettings {
         val columns = o.optJSONArray("visibleColumns")
-        var visible = if (columns == null) Column.entries.toSet() else {
+        var visible = if (columns == null) Column.DEFAULT_VISIBLE else {
             (0 until columns.length()).mapNotNull { runCatching { Column.valueOf(columns.getString(it)) }.getOrNull() }.toSet()
         }
         // 版 1 にはタグの列がなかったので、表示する側に入れる
         if (formatVersion < 2) visible = visible + Column.TAG
+        // 版 2 までは種類の列がなかったので、表示する側に入れる（製造年月日は最初は表示しない）
+        if (formatVersion < 3) visible = visible + Column.KIND
         return ListSettings(
             sortKey = runCatching { SortKey.valueOf(o.getString("sortKey")) }.getOrDefault(SortKey.OFFICIAL_NAME),
             ascending = o.optBoolean("ascending", true),
-            visibleColumns = visible.ifEmpty { Column.entries.toSet() },
+            visibleColumns = visible.ifEmpty { Column.DEFAULT_VISIBLE },
         )
     }
 
@@ -369,8 +381,8 @@ class BackupManager @Inject constructor(
 
     companion object {
         const val FORMAT_NAME = "whovt-backup"
-        /** 2: タグを追加 */
-        const val FORMAT_VERSION = 2
+        /** 2: タグを追加。3: 種類と製造年月日を追加 */
+        const val FORMAT_VERSION = 3
         private const val MANIFEST = "manifest.json"
         private const val ITEMS = "items.json"
         private const val MASTERS = "barcode_master.json"

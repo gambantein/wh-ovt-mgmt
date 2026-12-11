@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.domain.InsertMode
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
 import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import io.github.gambantein.whovtmgmt.ui.common.labelRes
 import io.github.gambantein.whovtmgmt.ui.form.FormEvent
@@ -93,11 +94,15 @@ fun TextPickerScreen(viewModel: ItemFormViewModel, onDone: () -> Unit) {
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             if (event is FormEvent.Inserted) {
-                snackbar.showSnackbar(resources.getString(R.string.inserted_to, resources.getString(event.target.labelRes())))
+                snackbar.showSnackbar(
+                    resources.getString(R.string.inserted_to, resources.getString(event.target.labelRes(viewModel.state.value.draft.kind))),
+                )
             }
         }
     }
 
+    // 種類が「書籍」なら、入れる先は書籍名・著者・出版社（設計書 3.12）
+    val book = state.draft.kind == ItemKind.BOOK
     val apply: (TextTarget) -> Unit = { target ->
         if (viewModel.needsInsertConfirm(target)) confirmTarget = target else viewModel.applyPicked(target, InsertMode.REPLACE)
     }
@@ -130,13 +135,13 @@ fun TextPickerScreen(viewModel: ItemFormViewModel, onDone: () -> Unit) {
                     val enabled = tp.pickedText.isNotBlank()
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { apply(TextTarget.OFFICIAL_NAME) }, enabled = enabled, modifier = Modifier.weight(1f).height(48.dp)) {
-                            Text(stringResource(R.string.to_official_name), maxLines = 1)
+                            Text(stringResource(if (book) R.string.to_book_title else R.string.to_official_name), maxLines = 1)
                         }
                         OutlinedButton(onClick = { apply(TextTarget.SHORT_NAME) }, enabled = enabled, modifier = Modifier.weight(1f).height(48.dp)) {
-                            Text(stringResource(R.string.to_short_name), maxLines = 1)
+                            Text(stringResource(if (book) R.string.to_author else R.string.to_short_name), maxLines = 1)
                         }
                         OutlinedButton(onClick = { apply(TextTarget.MAKER) }, enabled = enabled, modifier = Modifier.weight(1f).height(48.dp)) {
-                            Text(stringResource(R.string.to_maker), maxLines = 1)
+                            Text(stringResource(if (book) R.string.to_publisher else R.string.to_maker), maxLines = 1)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,7 +188,7 @@ fun TextPickerScreen(viewModel: ItemFormViewModel, onDone: () -> Unit) {
     confirmTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { confirmTarget = null },
-            title = { Text(stringResource(R.string.insert_conflict_title, stringResource(target.labelRes()))) },
+            title = { Text(stringResource(R.string.insert_conflict_title, stringResource(target.labelRes(state.draft.kind)))) },
             text = { Text(state.draft.text(target)) },
             confirmButton = {
                 Row {

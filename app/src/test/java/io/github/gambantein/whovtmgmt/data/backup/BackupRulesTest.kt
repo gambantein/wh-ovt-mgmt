@@ -4,6 +4,8 @@ import com.google.common.truth.Truth.assertThat
 import io.github.gambantein.whovtmgmt.domain.model.BackupFrequency
 import io.github.gambantein.whovtmgmt.domain.model.BackupSchedule
 import io.github.gambantein.whovtmgmt.domain.model.Item
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -87,12 +89,24 @@ class BackupRulesTest {
             tagId = 2, tagName = "コミック", tagOrder = 2,
         )
         val csv = StringBuilder().also { CsvFormat.write(listOf(item), it, tokyo) }.toString()
-        assertThat(csv).startsWith("﻿\"ID\",\"商品名正式名称\"")
+        assertThat(csv).startsWith("﻿\"ID\",\"商品名正式名称／書籍名\",\"商品名略称／著者\",\"メーカー名／出版社\",\"種類\",\"製造年月日／出版年月日\",\"タグ\"")
         val lines = csv.removePrefix("﻿").split("\r\n")
         assertThat(lines[1]).isEqualTo(
-            "\"7\",\"ボルト \"\"特注\"\", M6\",\"\",\"山田製作所\",\"コミック\",\"2026/12/01\",\"\",\"12\",\"A-01-03\"," +
+            "\"7\",\"ボルト \"\"特注\"\", M6\",\"\",\"山田製作所\",\"その他\",\"\",\"コミック\",\"2026/12/01\",\"\",\"12\",\"A-01-03\"," +
                 "\"1行目\n2行目\",\"4901234567894\",\"JAN\",\"あり\",\"2026/12/01 09:00\",\"2026/12/10 15:30\"",
         )
         assertThat(csv).endsWith("\r\n")
+    }
+
+    @Test fun csvWritesKindAndPartialPublishedDate() {
+        val item = Item(
+            id = 8, officialName = "ゆらぎ荘の幽奈さん 17", shortName = "ミウラタダヒロ", maker = "集英社",
+            inboundDate = null, outboundDate = null, quantity = 1, address = "", note = "", photoPath = null,
+            barcode = "9784088820194", barcodeFormat = "JAN", createdAt = 0, updatedAt = 0,
+            kind = ItemKind.BOOK, manufactureDate = PartialDate(2019, 8),
+        )
+        val csv = StringBuilder().also { CsvFormat.write(listOf(item), it, tokyo) }.toString()
+        val row = csv.removePrefix("﻿").split("\r\n")[1]
+        assertThat(row).startsWith("\"8\",\"ゆらぎ荘の幽奈さん 17\",\"ミウラタダヒロ\",\"集英社\",\"書籍\",\"2019/08\",\"\"")
     }
 }

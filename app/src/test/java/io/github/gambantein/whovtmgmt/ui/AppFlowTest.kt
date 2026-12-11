@@ -21,7 +21,16 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import io.github.gambantein.whovtmgmt.MainActivity
 import io.github.gambantein.whovtmgmt.data.ItemRepository
+import io.github.gambantein.whovtmgmt.data.book.BookInfo
+import io.github.gambantein.whovtmgmt.data.book.BookLookupResult
+import io.github.gambantein.whovtmgmt.data.book.BookSource
+import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
+import io.github.gambantein.whovtmgmt.di.FakeBookLookup
+import io.github.gambantein.whovtmgmt.di.FakeCoverDownloader
+import io.github.gambantein.whovtmgmt.domain.model.Column
 import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -57,6 +66,15 @@ class AppFlowTest {
 
     @Inject
     lateinit var tagRepository: io.github.gambantein.whovtmgmt.data.TagRepository
+
+    @Inject
+    lateinit var fakeBooks: FakeBookLookup
+
+    @Inject
+    lateinit var fakeCovers: FakeCoverDownloader
+
+    @Inject
+    lateinit var listSettings: ListSettingsRepository
 
     @Before
     fun setUp() {
@@ -237,6 +255,134 @@ class AppFlowTest {
     }
 
     @Test
+    fun isbnFillsBookInfoAndSwitchesLabels() {
+        fakeBooks.results["9784088820194"] = BookLookupResult.Found(
+            BookInfo("ゆらぎ荘の幽奈さん 17", "ミウラタダヒロ", "集英社", PartialDate(2019, 8), BookSource.NDL),
+        )
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        // 種類は最初「その他」で、見出しは商品名
+        waitForText("商品名正式名称 *")
+        waitForText("製造年月日")
+
+        // ISBN（ハイフン付き）を手入力すると、書籍DBから入り、見出しが書籍用に変わる
+        compose.onNodeWithContentDescription("番号を手入力").performClick()
+        compose.onNode(hasText("バーコードの番号")).performTextInput("978-4-08-882019-4")
+        compose.onNodeWithText("確定").performClick()
+        waitForText("国立国会図書館サーチから書籍情報を入力しました")
+        waitForText("書籍名 *")
+        waitForText("著者")
+        waitForText("出版社")
+        waitForText("出版年月日")
+        waitForText("2019/08")
+        assertThat(compose.onAllNodes(hasText("商品名正式名称 *")).fetchSemanticsNodes()).isEmpty()
+        assertThat(fakeBooks.requested).containsExactly("9784088820194")
+        screenshot(compose.onRoot(), "16_book_autofill")
+
+        compose.onNodeWithText("写真なしで保存").performClick()
+        waitForText("保存しました")
+        val saved = runBlocking { repository.findByBarcode("9784088820194").single() }
+        assertThat(saved.officialName).isEqualTo("ゆらぎ荘の幽奈さん 17")
+        assertThat(saved.shortName).isEqualTo("ミウラタダヒロ")
+        assertThat(saved.maker).isEqualTo("集英社")
+        assertThat(saved.kind).isEqualTo(ItemKind.BOOK)
+        assertThat(saved.manufactureDate).isEqualTo(PartialDate(2019, 8))
+
+        // 一覧の行に「書籍」の札が出て、詳細の見出しも書籍用になる
+        waitForText("書籍")
+        compose.onNodeWithText("詳細").performClick()
+        waitForText("出版年月日")
+        waitForText("2019/08")
+        waitForText("著者")
+        screenshot(compose.onNode(isDialog()), "17_book_detail")
+    }
+
+    @Test
+    fun bookCoverBecomesItemPhoto() {
+        val cover = "https://cover.example/9784088820194.jpg"
+        fakeBooks.results["9784088820194"] = BookLookupResult.Found(
+            BookInfo("ゆらぎ荘の幽奈さん 17", "ミウラタダヒロ", "集英社", PartialDate(2019, 8), BookSource.OPENBD, coverUrl = cover),
+        )
+        fakeCovers.images[cover] = java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(120, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(200, 60, 60)) }
+                .compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        waitForText("写真なしで保存")
+        compose.onNodeWithContentDescription("番号を手入力").performClick()
+        compose.onNode(hasText("バーコードの番号")).performTextInput("9784088820194")
+        compose.onNodeWithText("確定").performClick()
+
+        // 表紙の画像が写真として入り、左のボタンは「撮らずに保存」になる
+        waitForText("openBDから書籍情報と表紙の画像を入力しました")
+        waitForText("撮らずに保存")
+        assertThat(fakeCovers.requested).containsExactly(cover)
+        screenshot(compose.onRoot(), "19_book_cover")
+        compose.onNodeWithText("撮らずに保存").performClick()
+        waitForText("保存しました")
+        val saved = runBlocking { repository.findByBarcode("9784088820194").single() }
+        assertThat(saved.photoPath).isNotNull()
+        assertThat(File(compose.activity.filesDir, saved.photoPath!!).length()).isGreaterThan(0L)
+    }
+
+    @Test
+    fun registeredIsbnComesFromLedgerWithoutLookup() {
+        runBlocking {
+            repository.insert(
+                ItemDraft(
+                    officialName = "ゆらぎ荘の幽奈さん 17", shortName = "ミウラタダヒロ", maker = "集英社",
+                    barcode = "9784088820194", barcodeFormat = "JAN", kind = ItemKind.BOOK, manufactureDate = PartialDate(2019, 8),
+                ),
+                null,
+            )
+        }
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        compose.onNodeWithContentDescription("番号を手入力").performClick()
+        compose.onNode(hasText("バーコードの番号")).performTextInput("9784088820194")
+        compose.onNodeWithText("確定").performClick()
+        waitForText("登録済みの情報を入力しました")
+        waitForText("書籍名 *")
+        waitForText("2019/08")
+        assertThat(fakeBooks.requested).isEmpty()
+    }
+
+    @Test
+    fun unknownIsbnStillBecomesBookAndSaysNotFound() {
+        compose.onNodeWithContentDescription("追加").performClick()
+        waitForContentDescription("入力から追加")
+        compose.onNodeWithContentDescription("入力から追加").performClick()
+        waitForText("品物登録")
+        compose.onNodeWithContentDescription("番号を手入力").performClick()
+        compose.onNode(hasText("バーコードの番号")).performTextInput("9780262033848")
+        compose.onNodeWithText("確定").performClick()
+        waitForText("書籍情報が見つかりませんでした。手で入力してください")
+        waitForText("書籍名 *")
+        assertThat(fakeBooks.requested).containsExactly("9780262033848")
+    }
+
+    @Test
+    fun displaySettingsShowBothLabelsAndManufactureDateIsOffAtFirst() {
+        compose.onNodeWithContentDescription("表示設定").performClick()
+        waitForText("商品名正式名称／書籍名")
+        waitForText("商品名略称／著者")
+        waitForText("メーカー名／出版社")
+        waitForText("種類")
+        compose.onNodeWithText("製造年月日／出版年月日").performScrollTo()
+        val settings = runBlocking { listSettings.settings.first() }
+        assertThat(settings.visibleColumns).contains(Column.KIND)
+        assertThat(settings.visibleColumns).doesNotContain(Column.MANUFACTURE_DATE)
+        screenshot(compose.onRoot(), "18_display_settings_dual")
+    }
+
+    @Test
     fun dataManagementShowsBackupCsvAndAutoBackup() {
         compose.onNodeWithContentDescription("その他").performClick()
         compose.onNodeWithText("データの管理").performClick()
@@ -290,7 +436,7 @@ class AppFlowTest {
         }
         compose.onNodeWithContentDescription("検索").performClick()
         waitForText("入力した条件をすべて満たす品物を表示します")
-        compose.onNode(hasText("商品名正式名称")).performTextInput("m6")
+        compose.onNode(hasText("商品名正式名称／書籍名")).performTextInput("m6")
         screenshot(compose.onRoot(), "14_search_sheet")
         compose.onAllNodes(hasText("検索") and androidx.compose.ui.test.hasClickAction())[0].performClick()
         // 「M6」を含む2件（ボルトとナット）

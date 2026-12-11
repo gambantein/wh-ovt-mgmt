@@ -9,6 +9,8 @@ import androidx.room.TypeConverter
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeMaster
 import io.github.gambantein.whovtmgmt.domain.model.Item
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import io.github.gambantein.whovtmgmt.domain.model.Tag
 import java.time.LocalDate
 
@@ -31,11 +33,17 @@ data class ItemEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     /** タグ（設計書 3.10）。タグを削除したら null に戻す */
     @ColumnInfo(name = "tag_id") val tagId: Long? = null,
+    /** 種類（設計書 3.12）：BOOK / OTHER */
+    @ColumnInfo(defaultValue = "OTHER") val kind: String = ItemKind.OTHER.name,
+    /** 製造年月日（出版年月日）。`2019`・`2019-08`・`2019-08-15` の形 */
+    @ColumnInfo(name = "manufacture_date") val manufactureDate: String? = null,
 ) {
     fun toModel(tagName: String? = null, tagOrder: Int? = null) = Item(
         id, officialName, shortName, maker, inboundDate, outboundDate, quantity,
         address, note, photoPath, barcode, barcodeFormat, createdAt, updatedAt,
         tagId = tagId, tagName = tagName, tagOrder = tagOrder,
+        kind = ItemKind.parse(kind),
+        manufactureDate = PartialDate.parseIso(manufactureDate),
     )
 }
 
@@ -75,6 +83,8 @@ data class BarcodeMasterEntity(
     val maker: String = "",
     val source: String = SOURCE_LOCAL,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(defaultValue = "OTHER") val kind: String = ItemKind.OTHER.name,
+    @ColumnInfo(name = "manufacture_date") val manufactureDate: String? = null,
 ) {
     fun toModel() = BarcodeMaster(
         barcode = barcode,
@@ -82,6 +92,8 @@ data class BarcodeMasterEntity(
         officialName = officialName,
         shortName = shortName,
         maker = maker,
+        kind = ItemKind.parse(kind),
+        manufactureDate = PartialDate.parseIso(manufactureDate),
     )
 
     companion object {

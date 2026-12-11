@@ -12,7 +12,8 @@
     <string name="add_from_photo">撮影から追加</string>
     <string name="add_from_form">入力から追加</string>
     <string name="list_empty">品物がまだ登録されていません。\n＋から追加してください。</string>
-    <string name="row_dates">入庫 %1$s　出庫 %2$s</string>
+    <string name="row_manufacture">製造 %1$s</string>
+    <string name="row_published">出版 %1$s</string>
     <string name="row_inbound">入庫 %1$s</string>
     <string name="row_outbound">出庫 %1$s</string>
     <string name="sort_header">並べ替え</string>
@@ -22,6 +23,14 @@
     <string name="column_short_name">商品名略称</string>
     <string name="column_maker">メーカー名</string>
     <string name="column_tag">タグ</string>
+    <!-- 検索・表示設定・並べ替えでは、書籍のときの見出しも併記する（設計書 3.12） -->
+    <string name="column_official_name_dual">商品名正式名称／書籍名</string>
+    <string name="column_short_name_dual">商品名略称／著者</string>
+    <string name="column_maker_dual">メーカー名／出版社</string>
+    <string name="column_manufacture_date_dual">製造年月日／出版年月日</string>
+    <string name="column_kind">種類</string>
+    <string name="kind_book">書籍</string>
+    <string name="kind_other">その他</string>
     <string name="column_outbound_date">出庫日</string>
     <string name="column_inbound_date">入庫日</string>
     <string name="display_settings_title">一覧に表示する項目</string>
@@ -39,6 +48,12 @@
     <!-- SC-05 詳細 -->
     <string name="detail_title">詳細</string>
     <string name="field_address">アドレス</string>
+    <string name="field_kind">種類</string>
+    <string name="field_manufacture_date">製造年月日</string>
+    <string name="field_book_title">書籍名</string>
+    <string name="field_author">著者</string>
+    <string name="field_publisher">出版社</string>
+    <string name="field_published_date">出版年月日</string>
     <string name="field_inbound_date">入庫日</string>
     <string name="field_outbound_date">出庫日</string>
     <string name="field_quantity">数量</string>
@@ -67,11 +82,19 @@
     <string name="save">保存</string>
     <string name="take_and_save">撮影して保存</string>
     <string name="save_without_photo">写真なしで保存</string>
+    <string name="save_without_capture">撮らずに保存</string>
     <string name="take_photo">写真を撮る</string>
     <string name="pick_text">写真から文字を拾う</string>
     <string name="retake_photo">写真を撮り直す</string>
     <string name="required_label">%1$s *</string>
     <string name="error_official_name_required">商品名正式名称を入力してください</string>
+    <string name="error_book_title_required">書籍名を入力してください</string>
+    <string name="book_looking_up">書籍情報を調べています…</string>
+    <string name="book_filled">%1$sから書籍情報を入力しました</string>
+    <string name="book_filled_with_cover">%1$sから書籍情報と表紙の画像を入力しました</string>
+    <string name="book_not_found">書籍情報が見つかりませんでした。手で入力してください</string>
+    <string name="book_lookup_failed">書籍情報を取り出せませんでした。通信を確かめてください</string>
+    <string name="book_second_code">書籍の2段目のバーコードです。上段（978 で始まる）を読み取ってください</string>
     <string name="barcode_scan_cd">バーコードを読み取る</string>
     <string name="barcode_clear_cd">バーコードを消す</string>
     <string name="barcode_invalid">バーコードが正しくありません。JAN は 8 桁か 13 桁（UPC は 12 桁）で、チェックデジットが合っているか確認してください</string>
@@ -122,6 +145,9 @@
     <string name="to_official_name">正式名称へ</string>
     <string name="to_short_name">略称へ</string>
     <string name="to_maker">メーカー名へ</string>
+    <string name="to_book_title">書籍名へ</string>
+    <string name="to_author">著者へ</string>
+    <string name="to_publisher">出版社へ</string>
     <string name="clear_selection">選択をやめる</string>
     <string name="done">完了</string>
     <string name="insert_conflict_title">「%1$s」に文字が入っています</string>
@@ -222,5 +248,6 @@
     <string name="summary_text_exact">%1$s「%2$s」</string>
     <string name="summary_tag">タグ「%1$s」</string>
     <string name="summary_untagged">タグなし</string>
+    <string name="summary_kind">種類「%1$s」</string>
     <string name="summary_range">%1$s %2$s〜%3$s</string>
 </resources>

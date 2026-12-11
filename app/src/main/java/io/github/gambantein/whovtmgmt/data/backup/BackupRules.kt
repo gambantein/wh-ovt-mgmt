@@ -3,6 +3,7 @@ package io.github.gambantein.whovtmgmt.data.backup
 import io.github.gambantein.whovtmgmt.domain.model.BackupFrequency
 import io.github.gambantein.whovtmgmt.domain.model.BackupSchedule
 import io.github.gambantein.whovtmgmt.domain.model.Item
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -68,7 +69,8 @@ object CsvFormat {
     private val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
 
     val HEADER = listOf(
-        "ID", "商品名正式名称", "商品名略称", "メーカー名", "タグ", "入庫日", "出庫日", "数量",
+        "ID", "商品名正式名称／書籍名", "商品名略称／著者", "メーカー名／出版社", "種類", "製造年月日／出版年月日",
+        "タグ", "入庫日", "出庫日", "数量",
         "アドレス", "備考", "バーコード", "バーコード種別", "写真", "登録日時", "更新日時",
     )
 
@@ -83,6 +85,8 @@ object CsvFormat {
                         item.officialName,
                         item.shortName,
                         item.maker,
+                        if (item.kind == ItemKind.BOOK) "書籍" else "その他",
+                        item.manufactureDate?.display().orEmpty(),
                         item.tagName.orEmpty(),
                         item.inboundDate?.format(DATE).orEmpty(),
                         item.outboundDate?.format(DATE).orEmpty(),

@@ -43,8 +43,10 @@ import io.github.gambantein.whovtmgmt.domain.DateRange
 import io.github.gambantein.whovtmgmt.domain.SearchCriteria
 import io.github.gambantein.whovtmgmt.domain.TagCondition
 import io.github.gambantein.whovtmgmt.domain.TextMatch
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
 import io.github.gambantein.whovtmgmt.domain.model.Tag
 import io.github.gambantein.whovtmgmt.ui.common.display
+import io.github.gambantein.whovtmgmt.ui.common.labelRes
 import io.github.gambantein.whovtmgmt.ui.theme.AppColors
 import java.time.LocalDate
 
@@ -66,15 +68,16 @@ fun SearchSheet(
         Text(stringResource(R.string.search_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.search_note), style = MaterialTheme.typography.bodyMedium, color = AppColors.Sub)
 
+        // 書籍のときの見出しも併記する（設計書 3.12）
         TextCondition(
-            label = stringResource(R.string.column_official_name),
+            label = stringResource(R.string.column_official_name_dual),
             value = c.officialName,
             match = c.officialNameMatch,
             onValue = { c = c.copy(officialName = it) },
             onMatch = { c = c.copy(officialNameMatch = it) },
         )
         TextCondition(
-            label = stringResource(R.string.column_short_name),
+            label = stringResource(R.string.column_short_name_dual),
             value = c.shortName,
             match = c.shortNameMatch,
             onValue = { c = c.copy(shortName = it) },
@@ -100,6 +103,24 @@ fun SearchSheet(
                     selected = c.tag == TagCondition.Is(tag.id),
                     onClick = { c = c.copy(tag = TagCondition.Is(tag.id)) },
                     label = { Text(tag.name) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
+
+        Text(stringResource(R.string.column_kind), style = MaterialTheme.typography.bodyMedium, color = AppColors.Sub)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = c.kind == null,
+                onClick = { c = c.copy(kind = null) },
+                label = { Text(stringResource(R.string.search_tag_any)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+            listOf(ItemKind.BOOK, ItemKind.OTHER).forEach { kind ->
+                FilterChip(
+                    selected = c.kind == kind,
+                    onClick = { c = c.copy(kind = kind) },
+                    label = { Text(stringResource(kind.labelRes())) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
@@ -214,13 +235,14 @@ fun searchSummary(c: SearchCriteria, tags: List<Tag>): String {
         if (r.isEmpty) return
         parts += res.getString(R.string.summary_range, res.getString(labelRes), r.from?.display() ?: "", r.to?.display() ?: "")
     }
-    text(R.string.column_official_name, c.officialName, c.officialNameMatch)
-    text(R.string.column_short_name, c.shortName, c.shortNameMatch)
+    text(R.string.column_official_name_dual, c.officialName, c.officialNameMatch)
+    text(R.string.column_short_name_dual, c.shortName, c.shortNameMatch)
     when (val t = c.tag) {
         TagCondition.Any -> Unit
         TagCondition.Untagged -> parts += res.getString(R.string.summary_untagged)
         is TagCondition.Is -> parts += res.getString(R.string.summary_tag, tags.firstOrNull { it.id == t.tagId }?.name ?: "?")
     }
+    c.kind?.let { parts += res.getString(R.string.summary_kind, res.getString(it.labelRes())) }
     range(R.string.field_inbound_date, c.inbound)
     range(R.string.field_outbound_date, c.outbound)
     return parts.joinToString("・")

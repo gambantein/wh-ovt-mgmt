@@ -50,6 +50,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -82,12 +85,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import androidx.annotation.StringRes
 import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.domain.Suggestions
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import io.github.gambantein.whovtmgmt.domain.model.Tag
 import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import io.github.gambantein.whovtmgmt.ui.common.display
+import io.github.gambantein.whovtmgmt.ui.common.displayOrDash
 import io.github.gambantein.whovtmgmt.ui.common.labelRes
+import io.github.gambantein.whovtmgmt.ui.common.manufactureDateLabelRes
 import io.github.gambantein.whovtmgmt.ui.detail.photoFile
 import io.github.gambantein.whovtmgmt.ui.scan.ManualInputDialog
 import io.github.gambantein.whovtmgmt.ui.theme.AppColors
@@ -129,7 +137,7 @@ fun ItemFormScreen(
             when (event) {
                 is FormEvent.Saved -> currentOnSaved(event.id, event.isNew)
                 FormEvent.SaveFailed -> snackbar.showSnackbar(resources.getString(R.string.save_failed))
-                FormEvent.NameRequired -> snackbar.showSnackbar(resources.getString(R.string.error_official_name_required))
+                FormEvent.NameRequired -> snackbar.showSnackbar(resources.getString(nameRequiredRes(viewModel.state.value.draft.kind)))
                 is FormEvent.Autofilled -> {
                     val result = snackbar.showSnackbar(
                         message = resources.getString(R.string.autofilled),
@@ -138,6 +146,19 @@ fun ItemFormScreen(
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.overwriteFromMaster()
                 }
+                // 書籍DBから入れたときは、出典（国立国会図書館サーチなど）をお知らせに出す（設計書 3.13）
+                is FormEvent.BookFilled -> {
+                    val message = if (event.withCover) R.string.book_filled_with_cover else R.string.book_filled
+                    val result = snackbar.showSnackbar(
+                        message = resources.getString(message, event.source.displayName),
+                        actionLabel = if (event.canOverwrite) resources.getString(R.string.overwrite) else null,
+                        duration = if (event.canOverwrite) SnackbarDuration.Long else SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.overwriteFromMaster()
+                }
+                FormEvent.BookNotFound -> snackbar.showSnackbar(resources.getString(R.string.book_not_found))
+                FormEvent.BookLookupFailed -> snackbar.showSnackbar(resources.getString(R.string.book_lookup_failed))
+                FormEvent.BookSecondCode -> snackbar.showSnackbar(resources.getString(R.string.book_second_code), duration = SnackbarDuration.Long)
                 is FormEvent.Inserted -> Unit
                 FormEvent.NotFound -> onBack()
             }
@@ -175,7 +196,11 @@ fun ItemFormScreen(
                             onClick = viewModel::requestSave,
                             enabled = enabled,
                             modifier = Modifier.weight(1f).height(56.dp),
-                        ) { Text(stringResource(R.string.save_without_photo), maxLines = 1) }
+                        ) {
+                            // 表紙の画像が入っていれば「撮らずに保存」（その画像で保存する）
+                            val label = if (draft.currentPhoto != null) R.string.save_without_capture else R.string.save_without_photo
+                            Text(stringResource(label), maxLines = 1)
+                        }
                     }
                     Button(
                         onClick = {
@@ -232,6 +257,7 @@ fun ItemFormScreen(
             // バーコード欄：読み取った値で下の名前欄が埋まるため先頭に置く（設計書 5.5）
             BarcodeField(
                 value = draft.barcode,
+                lookingUp = state.lookingUpBook,
                 onScan = onScanBarcode,
                 onManual = { manualInput = true },
                 onClear = viewModel::clearBarcode,
@@ -257,8 +283,11 @@ fun ItemFormScreen(
                 }
             }
 
+            // 種類：書籍なら下の見出しが書籍名・著者・出版社・出版年月日に変わる（設計書 3.12）
+            KindSelector(kind = draft.kind, onSelect = viewModel::setKind)
             NameField(
                 target = TextTarget.OFFICIAL_NAME,
+                kind = draft.kind,
                 value = draft.officialName,
                 autofilled = TextTarget.OFFICIAL_NAME in state.autofilled,
                 required = true,
@@ -267,16 +296,27 @@ fun ItemFormScreen(
             )
             NameField(
                 target = TextTarget.SHORT_NAME,
+                kind = draft.kind,
                 value = draft.shortName,
                 autofilled = TextTarget.SHORT_NAME in state.autofilled,
                 onChange = { viewModel.updateText(TextTarget.SHORT_NAME, it) },
             )
             NameField(
                 target = TextTarget.MAKER,
+                kind = draft.kind,
                 value = draft.maker,
                 autofilled = TextTarget.MAKER in state.autofilled,
                 onChange = { viewModel.updateText(TextTarget.MAKER, it) },
                 candidates = makerCandidates,
+            )
+            DateBox(
+                label = stringResource(draft.kind.manufactureDateLabelRes()),
+                text = draft.manufactureDate.displayOrDash(),
+                hasValue = draft.manufactureDate != null,
+                highlighted = state.autofilledDate,
+                onPick = { datePickerFor = DateField.MANUFACTURE },
+                onClear = { viewModel.setManufactureDate(null) },
+                modifier = Modifier.fillMaxWidth(),
             )
             TagSelector(
                 tags = tags,
@@ -292,14 +332,16 @@ fun ItemFormScreen(
             )
             DateBox(
                 label = stringResource(R.string.field_inbound_date),
-                date = draft.inboundDate,
+                text = draft.inboundDate.display(),
+                hasValue = draft.inboundDate != null,
                 onPick = { datePickerFor = DateField.INBOUND },
                 onClear = { viewModel.updateDraft { it.copy(inboundDate = null) } },
                 modifier = Modifier.fillMaxWidth(),
             )
             DateBox(
                 label = stringResource(R.string.field_outbound_date),
-                date = draft.outboundDate,
+                text = draft.outboundDate.display(),
+                hasValue = draft.outboundDate != null,
                 onPick = { datePickerFor = DateField.OUTBOUND },
                 onClear = { viewModel.updateDraft { it.copy(outboundDate = null) } },
                 modifier = Modifier.fillMaxWidth(),
@@ -351,15 +393,21 @@ fun ItemFormScreen(
         )
     }
     datePickerFor?.let { field ->
-        val initial = if (field == DateField.INBOUND) draft.inboundDate else draft.outboundDate
+        val initial = when (field) {
+            DateField.INBOUND -> draft.inboundDate
+            DateField.OUTBOUND -> draft.outboundDate
+            DateField.MANUFACTURE -> draft.manufactureDate?.toLocalDate()
+        }
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = initial?.let { it.toEpochDay() * MILLIS_PER_DAY })
         DatePickerDialog(
             onDismissRequest = { datePickerFor = null },
             confirmButton = {
                 TextButton(onClick = {
                     val picked = pickerState.selectedDateMillis?.let { LocalDate.ofEpochDay(Math.floorDiv(it, MILLIS_PER_DAY)) }
-                    viewModel.updateDraft {
-                        if (field == DateField.INBOUND) it.copy(inboundDate = picked) else it.copy(outboundDate = picked)
+                    when (field) {
+                        DateField.INBOUND -> viewModel.updateDraft { it.copy(inboundDate = picked) }
+                        DateField.OUTBOUND -> viewModel.updateDraft { it.copy(outboundDate = picked) }
+                        DateField.MANUFACTURE -> viewModel.setManufactureDate(picked?.let(PartialDate::of))
                     }
                     datePickerFor = null
                 }) { Text(stringResource(R.string.ok)) }
@@ -369,7 +417,31 @@ fun ItemFormScreen(
     }
 }
 
-private enum class DateField { INBOUND, OUTBOUND }
+private enum class DateField { INBOUND, OUTBOUND, MANUFACTURE }
+
+@StringRes
+private fun nameRequiredRes(kind: ItemKind): Int =
+    if (kind == ItemKind.BOOK) R.string.error_book_title_required else R.string.error_official_name_required
+
+/** 種類（設計書 3.12）：書籍・その他のどちらか */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KindSelector(kind: ItemKind, onSelect: (ItemKind) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.field_kind), style = MaterialTheme.typography.bodyMedium, color = AppColors.Sub)
+        val options = listOf(ItemKind.BOOK, ItemKind.OTHER)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = kind == option,
+                    onClick = { onSelect(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(option.labelRes())) }
+            }
+        }
+    }
+}
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
@@ -418,13 +490,24 @@ private fun PhotoRow(
 }
 
 @Composable
-private fun BarcodeField(value: String, onScan: () -> Unit, onManual: () -> Unit, onClear: () -> Unit) {
+private fun BarcodeField(value: String, lookingUp: Boolean, onScan: () -> Unit, onManual: () -> Unit, onClear: () -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = {},
         readOnly = true,
         label = { Text(stringResource(R.string.field_barcode)) },
         singleLine = true,
+        supportingText = if (lookingUp) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.book_looking_up))
+                }
+            }
+        } else {
+            null
+        },
         trailingIcon = {
             Row {
                 IconButton(onClick = onScan) { Icon(Icons.Filled.QrCodeScanner, stringResource(R.string.barcode_scan_cd), tint = AppColors.Main) }
@@ -441,6 +524,7 @@ private fun BarcodeField(value: String, onScan: () -> Unit, onManual: () -> Unit
 @Composable
 private fun NameField(
     target: TextTarget,
+    kind: ItemKind,
     value: String,
     autofilled: Boolean,
     onChange: (String) -> Unit,
@@ -448,7 +532,7 @@ private fun NameField(
     isError: Boolean = false,
     candidates: List<String> = emptyList(),
 ) {
-    val label = stringResource(target.labelRes())
+    val label = stringResource(target.labelRes(kind))
     // 台帳・写真から入れた欄は色を変えて示す
     val colors = if (autofilled) {
         OutlinedTextFieldDefaults.colors(
@@ -471,7 +555,7 @@ private fun NameField(
         label = { Text(if (required) stringResource(R.string.required_label, label) else label) },
         isError = isError,
         supportingText = if (isError) {
-            { Text(stringResource(R.string.error_official_name_required)) }
+            { Text(stringResource(nameRequiredRes(kind))) }
         } else {
             null
         },
@@ -563,16 +647,34 @@ private fun TagSelector(tags: List<Tag>, selectedId: Long?, onSelect: (Long?) ->
 }
 
 @Composable
-private fun DateBox(label: String, date: LocalDate?, onPick: () -> Unit, onClear: () -> Unit, modifier: Modifier) {
+private fun DateBox(
+    label: String,
+    text: String,
+    hasValue: Boolean,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier,
+    highlighted: Boolean = false,
+) {
     OutlinedTextField(
-        value = date.display(),
+        value = text,
         onValueChange = {},
         readOnly = true,
         label = { Text(label) },
         singleLine = true,
+        // 台帳・書籍DBから入れたときは色を変えて示す
+        colors = if (highlighted) {
+            OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = AppColors.SelectedRow,
+                focusedContainerColor = AppColors.SelectedRow,
+                unfocusedBorderColor = AppColors.Main,
+            )
+        } else {
+            OutlinedTextFieldDefaults.colors()
+        },
         trailingIcon = {
             Row {
-                if (date != null) IconButton(onClick = onClear) { Icon(Icons.Filled.Close, stringResource(R.string.date_clear_cd)) }
+                if (hasValue) IconButton(onClick = onClear) { Icon(Icons.Filled.Close, stringResource(R.string.date_clear_cd)) }
                 IconButton(onClick = onPick) { Icon(Icons.Filled.CalendarToday, stringResource(R.string.date_pick_cd), tint = AppColors.Main) }
             }
         },

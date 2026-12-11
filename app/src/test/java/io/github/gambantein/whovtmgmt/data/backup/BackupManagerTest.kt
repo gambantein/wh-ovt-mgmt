@@ -12,6 +12,8 @@ import io.github.gambantein.whovtmgmt.data.barcode.BarcodeRepository
 import io.github.gambantein.whovtmgmt.data.settings.ListSettingsRepository
 import io.github.gambantein.whovtmgmt.domain.model.Column
 import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import io.github.gambantein.whovtmgmt.domain.model.ListSettings
 import io.github.gambantein.whovtmgmt.domain.model.SortKey
 import kotlinx.coroutines.flow.first
@@ -173,6 +175,33 @@ class BackupManagerTest {
     }
 
     @Test
+    fun kindAndPublishedDateAreBackedUpWithLedger(): Unit = runBlocking {
+        val id = items.insert(
+            ItemDraft(
+                officialName = "ゆらぎ荘の幽奈さん 17", shortName = "ミウラタダヒロ", maker = "集英社",
+                barcode = "9784088820194", barcodeFormat = "JAN", kind = ItemKind.BOOK, manufactureDate = PartialDate(2019, 8),
+            ),
+            null,
+        )
+        val zip = exportBytes()
+        val itemsJson = org.json.JSONArray(entries(zip).getValue("items.json").toString(Charsets.UTF_8))
+        val book = (0 until itemsJson.length()).map { itemsJson.getJSONObject(it) }.single { it.getString("barcode") == "9784088820194" }
+        assertThat(book.getString("kind")).isEqualTo("BOOK")
+        assertThat(book.getString("manufactureDate")).isEqualTo("2019-08")
+
+        items.delete(id)
+        backup.restore(ByteArrayInputStream(zip))
+        val restored = items.findByBarcode("9784088820194").single()
+        assertThat(restored.kind).isEqualTo(ItemKind.BOOK)
+        assertThat(restored.manufactureDate).isEqualTo(PartialDate(2019, 8))
+        val master = barcodes.find("9784088820194")!!
+        assertThat(master.kind).isEqualTo(ItemKind.BOOK)
+        assertThat(master.manufactureDate).isEqualTo(PartialDate(2019, 8))
+        // 前からある品物は「その他」のまま
+        assertThat(items.findByBarcode("4512345678906").single().kind).isEqualTo(ItemKind.OTHER)
+    }
+
+    @Test
     fun tagsAreBackedUpAndRestoredByName(): Unit = runBlocking {
         tags.add("ボードゲーム")
         val all = tags.observeAll().first()
@@ -202,7 +231,8 @@ class BackupManagerTest {
         val summary = backup.restore(ByteArrayInputStream(rezip(v1)))
         assertThat(summary.itemCount).isEqualTo(2)
         assertThat(tags.observeAll().first().map { it.name }).containsExactly("小説", "コミック", "CD", "DVD", "プラモデル", "雑誌").inOrder()
-        assertThat(listSettings.settings.first().visibleColumns).containsExactly(Column.OFFICIAL_NAME, Column.TAG)
+        // 版 1 にない列（タグ・種類）は表示する側に入る
+        assertThat(listSettings.settings.first().visibleColumns).containsExactly(Column.OFFICIAL_NAME, Column.TAG, Column.KIND)
     }
 
     private fun rezip(entries: Map<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { out ->

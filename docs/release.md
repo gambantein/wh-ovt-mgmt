@@ -5,6 +5,7 @@
 - 関連: [テスト手順書](testing.md)
 
 Google Play を使わずに、署名付きのリリース APK を作って社内の実機に入れる手順です。
+Google Play の内部テスト版で配る場合は、[Google Play 内部テスト版での配布手順書](play-internal-testing.md) を見てください。
 
 ---
 

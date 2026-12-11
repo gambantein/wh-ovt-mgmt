@@ -88,6 +88,8 @@ class ItemRepository @Inject constructor(
                 shortName = draft.shortName.trim(),
                 maker = draft.maker.trim(),
                 updatedAt = now,
+                kind = draft.kind.name,
+                manufactureDate = draft.manufactureDate?.toIso(),
             ),
         )
     }
@@ -108,5 +110,7 @@ class ItemRepository @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         tagId = tagId,
+        kind = kind.name,
+        manufactureDate = manufactureDate?.toIso(),
     )
 }
