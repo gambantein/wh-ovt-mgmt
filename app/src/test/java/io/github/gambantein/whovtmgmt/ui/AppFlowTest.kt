@@ -74,6 +74,9 @@ class AppFlowTest {
     lateinit var fakeCovers: FakeCoverDownloader
 
     @Inject
+    lateinit var crashLog: io.github.gambantein.whovtmgmt.data.crash.CrashLog
+
+    @Inject
     lateinit var listSettings: ListSettingsRepository
 
     @Before
@@ -328,6 +331,40 @@ class AppFlowTest {
         val saved = runBlocking { repository.findByBarcode("9784088820194").single() }
         assertThat(saved.photoPath).isNotNull()
         assertThat(File(compose.activity.filesDir, saved.photoPath!!).length()).isGreaterThan(0L)
+    }
+
+    @Test
+    fun cameraStartFailureShowsMessageInsteadOfCrashing() {
+        // テスト環境にはカメラがないので、起動に失敗する。落ちずに知らせ、手入力は使える
+        org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.CAMERA)
+        compose.onNodeWithText("スキャン").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodes(hasText("カメラを起動できませんでした")).fetchSemanticsNodes().isNotEmpty() }
+        waitForText("もう一度試す")
+        screenshot(compose.onRoot(), "20_camera_start_failed")
+        assertThat(crashLog.problemCount()).isEqualTo(1)
+        compose.onNodeWithText("番号を手入力").performClick()
+        compose.onNode(hasText("バーコードの番号")).performTextInput("4512345678906")
+        compose.onNodeWithText("確定").performClick()
+        // 1件見つかるので詳細が開く
+        waitForText("箱入り（100個／箱）")
+    }
+
+    @Test
+    fun errorLogCanBeSentFromDataManagement() {
+        crashLog.recordProblem("バーコード読み取りのカメラを起動できなかった", IllegalArgumentException("no camera"))
+        compose.onNodeWithContentDescription("その他").performClick()
+        compose.onNodeWithText("データの管理").performClick()
+        waitForText("品物 3件・写真 0枚")
+        compose.onNodeWithText("エラーの記録").performScrollTo()
+        waitForText("そのほかの問題 1件（カメラを起動できなかった など）")
+        compose.onNodeWithText("記録を送る").performScrollTo().performClick()
+        val chooser = org.robolectric.Shadows.shadowOf(compose.activity.application).nextStartedActivity
+        assertThat(chooser.action).isEqualTo(android.content.Intent.ACTION_CHOOSER)
+        @Suppress("DEPRECATION")
+        val send = chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertThat(send.getStringExtra(android.content.Intent.EXTRA_TEXT)).contains("no camera")
+        compose.onNodeWithText("記録を消す").performClick()
+        waitForText("記録はありません")
     }
 
     @Test

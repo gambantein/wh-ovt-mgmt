@@ -57,7 +57,10 @@ import coil3.compose.AsyncImage
 import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.ui.common.CameraPermissionGate
 import io.github.gambantein.whovtmgmt.ui.common.androidClickable
+import io.github.gambantein.whovtmgmt.data.crash.crashLogOf
+import io.github.gambantein.whovtmgmt.ui.common.CameraStartError
 import io.github.gambantein.whovtmgmt.ui.theme.AppColors
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 /**
@@ -106,13 +109,25 @@ private fun CapturePreview(newFile: () -> File, onCaptured: (File) -> Unit, onBa
     var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
     var capturing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
+    val crashLog = remember { crashLogOf(context) }
+    // カメラを起動できなかったら、落とさずに知らせてやり直せるようにする
+    var cameraError by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(flashMode) { imageCapture.flashMode = flashMode }
-    LaunchedEffect(Unit) {
-        val provider = ProcessCameraProvider.awaitInstance(context)
-        val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
-        provider.unbindAll()
-        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+    LaunchedEffect(attempt) {
+        cameraError = false
+        try {
+            val provider = ProcessCameraProvider.awaitInstance(context)
+            val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+            provider.unbindAll()
+            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            crashLog.recordProblem("撮影のカメラを起動できなかった", e)
+            cameraError = true
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -148,7 +163,10 @@ private fun CapturePreview(newFile: () -> File, onCaptured: (File) -> Unit, onBa
                     Icon(icon, stringResource(cd), tint = Color.White)
                 }
             }
-            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxWidth().weight(1f))
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                if (cameraError) CameraStartError(onRetry = { attempt++ }, modifier = Modifier.fillMaxSize())
+            }
             Box(
                 Modifier.fillMaxWidth().navigationBarsPadding().height(120.dp),
                 contentAlignment = Alignment.Center,
@@ -167,27 +185,36 @@ private fun CapturePreview(newFile: () -> File, onCaptured: (File) -> Unit, onBa
                         .padding(8.dp)
                         .background(if (capturing) Color.Gray else Color.White, CircleShape)
                         .let { m ->
-                            if (capturing) m else m.then(
+                            if (capturing || cameraError) m else m.then(
                                 Modifier.androidClickable(stringResource(R.string.shutter_cd)) {
                                     capturing = true
                                     error = false
                                     val target = newFile()
-                                    imageCapture.takePicture(
-                                        ImageCapture.OutputFileOptions.Builder(target).build(),
-                                        ContextCompat.getMainExecutor(context),
-                                        object : ImageCapture.OnImageSavedCallback {
-                                            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                                capturing = false
-                                                onCaptured(target)
-                                            }
+                                    try {
+                                        imageCapture.takePicture(
+                                            ImageCapture.OutputFileOptions.Builder(target).build(),
+                                            ContextCompat.getMainExecutor(context),
+                                            object : ImageCapture.OnImageSavedCallback {
+                                                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                                    capturing = false
+                                                    onCaptured(target)
+                                                }
 
-                                            override fun onError(exception: ImageCaptureException) {
-                                                capturing = false
-                                                error = true
-                                                target.delete()
-                                            }
-                                        },
-                                    )
+                                                override fun onError(exception: ImageCaptureException) {
+                                                    capturing = false
+                                                    error = true
+                                                    target.delete()
+                                                    crashLog.recordProblem("撮影に失敗した", exception)
+                                                }
+                                            },
+                                        )
+                                    } catch (e: Exception) {
+                                        // カメラがまだ使えない状態でシャッターを押したときなど
+                                        capturing = false
+                                        error = true
+                                        target.delete()
+                                        crashLog.recordProblem("撮影を始められなかった", e)
+                                    }
                                 },
                             )
                         },

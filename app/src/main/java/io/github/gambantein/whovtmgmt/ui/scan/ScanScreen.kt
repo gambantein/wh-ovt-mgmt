@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,7 +64,10 @@ import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.data.barcode.BarcodeAnalyzer
 import io.github.gambantein.whovtmgmt.data.barcode.BarcodeNormalizer
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
+import io.github.gambantein.whovtmgmt.data.crash.crashLogOf
 import io.github.gambantein.whovtmgmt.ui.common.CameraPermissionGate
+import io.github.gambantein.whovtmgmt.ui.common.CameraStartError
+import kotlinx.coroutines.CancellationException
 import io.github.gambantein.whovtmgmt.ui.theme.AppColors
 import java.util.concurrent.Executors
 
@@ -93,19 +97,35 @@ fun ScanScreen(onResult: (ScannedCode) -> Unit, onBack: () -> Unit) {
         }
         val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
         val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-        val analyzer = remember {
-            BarcodeAnalyzer { code -> mainExecutor.execute { deliver(code) } }
-        }
+        val crashLog = remember { crashLogOf(context) }
+        // 読み取りの部品（ML Kit）はカメラと一緒に起動する。作れなかったときも落とさずに知らせる
+        var analyzer by remember { mutableStateOf<BarcodeAnalyzer?>(null) }
+        // カメラを起動できなかったら、落とさずに知らせる（番号の手入力は使える）
+        var cameraError by remember { mutableStateOf(false) }
+        var attempt by remember { mutableIntStateOf(0) }
 
-        LaunchedEffect(Unit) {
-            val provider = ProcessCameraProvider.awaitInstance(context)
-            val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-                .also { it.setAnalyzer(analysisExecutor, analyzer) }
-            provider.unbindAll()
-            camera = provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+        LaunchedEffect(attempt) {
+            cameraError = false
+            try {
+                val reader = analyzer ?: BarcodeAnalyzer(
+                    onDetected = { code -> mainExecutor.execute { deliver(code) } },
+                    onError = { crashLog.recordProblem("バーコードの読み取りで問題が起きた", it) },
+                ).also { analyzer = it }
+                val provider = ProcessCameraProvider.awaitInstance(context)
+                val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                    .also { it.setAnalyzer(analysisExecutor, reader) }
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                crashLog.recordProblem("バーコード読み取りのカメラを起動できなかった", e)
+                camera = null
+                cameraError = true
+            }
         }
         LaunchedEffect(torchOn, camera) { camera?.cameraControl?.enableTorch(torchOn) }
         DisposableEffect(Unit) {
@@ -114,7 +134,7 @@ fun ScanScreen(onResult: (ScannedCode) -> Unit, onBack: () -> Unit) {
                     { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } },
                     mainExecutor,
                 )
-                analyzer.close()
+                analyzer?.close()
                 analysisExecutor.shutdown()
             }
         }
@@ -144,17 +164,23 @@ fun ScanScreen(onResult: (ScannedCode) -> Unit, onBack: () -> Unit) {
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                    ScanFrame(Modifier.fillMaxSize())
-                    Text(
-                        stringResource(R.string.scan_hint),
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 32.dp)
-                            .background(Color.Black.copy(alpha = 0.5f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    if (cameraError) {
+                        CameraStartError(onRetry = { attempt++ }, modifier = Modifier.fillMaxSize())
+                    } else {
+                        ScanFrame(Modifier.fillMaxSize())
+                    }
+                    if (!cameraError) {
+                        Text(
+                            stringResource(R.string.scan_hint),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 32.dp)
+                                .background(Color.Black.copy(alpha = 0.5f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
                 Box(
                     Modifier.fillMaxWidth().navigationBarsPadding().height(96.dp),
