@@ -42,7 +42,6 @@ class PhotoStorage @Inject constructor(@ApplicationContext private val context: 
         rotated.recycle()
     }
 
-    /** 一時ファイルを photos/ に移し、DB に保存する相対パスを返す */
     /**
      * 書籍DBから取った表紙の画像を、撮影した写真と同じ一時ファイル（JPEG）にする（設計書 3.13）。
      * 画像として読めなければ null。
@@ -60,6 +59,7 @@ class PhotoStorage @Inject constructor(@ApplicationContext private val context: 
         file
     }
 
+    /** 一時ファイルを photos/ に移し、DB に保存する相対パスを返す */
     suspend fun commit(tempPath: String): String = withContext(Dispatchers.IO) {
         val source = resolve(tempPath)
         photosDir.mkdirs()

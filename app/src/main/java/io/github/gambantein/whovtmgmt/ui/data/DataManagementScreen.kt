@@ -66,7 +66,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberCoroutineScope
 import io.github.gambantein.whovtmgmt.R
+import io.github.gambantein.whovtmgmt.ui.crash.ErrorLogSection
+import kotlinx.coroutines.launch
 import io.github.gambantein.whovtmgmt.data.backup.BackupException
 import io.github.gambantein.whovtmgmt.domain.model.AutoBackupSettings
 import io.github.gambantein.whovtmgmt.domain.model.BackupFrequency
@@ -99,6 +102,7 @@ fun DataManagementScreen(viewModel: DataManagementViewModel, onBack: () -> Unit)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var enableAfterPick by remember { mutableStateOf(false) }
 
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -207,6 +211,9 @@ fun DataManagementScreen(viewModel: DataManagementViewModel, onBack: () -> Unit)
                 onGenerations = viewModel::changeGenerations,
                 onRunNow = viewModel::runNow,
             )
+            // エラーの記録（異常終了・カメラを起動できなかった など）を担当者に送る
+            HorizontalDivider(color = AppColors.Line)
+            ErrorLogSection(onCleared = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.error_log_cleared)) } })
         }
     }
 

@@ -250,4 +250,23 @@
     <string name="summary_untagged">タグなし</string>
     <string name="summary_kind">種類「%1$s」</string>
     <string name="summary_range">%1$s %2$s〜%3$s</string>
+
+    <!-- カメラを起動できなかったとき -->
+    <string name="camera_start_failed">カメラを起動できませんでした</string>
+    <string name="camera_start_failed_hint">ほかのアプリがカメラを使っていないか確かめて、もう一度試してください。</string>
+    <string name="camera_retry">もう一度試す</string>
+
+    <!-- エラーの記録 -->
+    <string name="crash_prompt_title">前回、アプリが異常終了しました</string>
+    <string name="crash_prompt_message">原因を調べるため、エラーの記録を担当者に送ってください。記録には品物のデータは入らず、エラーの内容と端末の情報だけが入ります。</string>
+    <string name="crash_send">記録を送る</string>
+    <string name="crash_later">あとで</string>
+    <string name="section_error_log">エラーの記録</string>
+    <string name="error_log_none">記録はありません</string>
+    <string name="error_log_crash">前回の異常終了 %1$s</string>
+    <string name="error_log_problems">そのほかの問題 %1$d件（カメラを起動できなかった など）</string>
+    <string name="error_log_desc">送ると、メールやチャットなどを選んで担当者に渡せます。品物のデータは入りません</string>
+    <string name="error_log_clear">記録を消す</string>
+    <string name="error_log_cleared">記録を消しました</string>
+    <string name="crash_share_subject">倉庫在庫管理 エラーの記録</string>
 </resources>

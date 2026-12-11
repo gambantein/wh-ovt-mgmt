@@ -94,3 +94,24 @@ fun CameraPermissionGate(content: @Composable () -> Unit) {
         }
     }
 }
+
+/** カメラを起動できなかったときの表示（設計書 5.4）。落とさずに知らせ、やり直せるようにする */
+@Composable
+fun CameraStartError(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                stringResource(R.string.camera_start_failed),
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            Text(stringResource(R.string.camera_start_failed_hint), color = Color.White, textAlign = TextAlign.Center)
+            Button(onClick = onRetry) { Text(stringResource(R.string.camera_retry)) }
+        }
+    }
+}
