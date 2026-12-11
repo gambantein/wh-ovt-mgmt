@@ -2,6 +2,7 @@ package io.github.gambantein.whovtmgmt.domain
 
 import com.google.common.truth.Truth.assertThat
 import io.github.gambantein.whovtmgmt.domain.model.Item
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
 import org.junit.Test
 import java.time.LocalDate
 
@@ -25,6 +26,15 @@ class ItemSearchTest {
     )
 
     private fun ids(c: SearchCriteria) = ItemSearch.filter(items, c).map { it.id }
+
+    @Test fun kindConditionCombinesWithOthers() {
+        val book = Item(5, "ナイロンの本", "", "", null, null, 1, "", "", null, "", "", 0, 0, kind = ItemKind.BOOK)
+        val all = items + book
+        assertThat(ItemSearch.filter(all, SearchCriteria(kind = ItemKind.BOOK)).map { it.id }).containsExactly(5L)
+        assertThat(ItemSearch.filter(all, SearchCriteria(kind = ItemKind.OTHER)).map { it.id }).containsExactly(1L, 2L, 3L, 4L)
+        assertThat(ItemSearch.filter(all, SearchCriteria(officialName = "ナイロン", kind = ItemKind.BOOK)).map { it.id }).containsExactly(5L)
+        assertThat(SearchCriteria(kind = ItemKind.OTHER).isActive).isTrue()
+    }
 
     @Test fun noConditionReturnsEverything() {
         assertThat(ids(SearchCriteria())).containsExactly(1L, 2L, 3L, 4L).inOrder()

@@ -5,6 +5,8 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 書籍DB（国立国会図書館サーチ・Google Books）から書籍情報を取り出すため（設計書 3.13） -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".WarehouseApp"

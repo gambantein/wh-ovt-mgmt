@@ -23,7 +23,22 @@ data class Item(
     val tagName: String? = null,
     /** タグの並び順（タグでソートするときに使う） */
     val tagOrder: Int? = null,
+    /** 種類（設計書 3.12）。書籍のときは名前などの見出しが変わる */
+    val kind: ItemKind = ItemKind.OTHER,
+    /** 製造年月日（書籍は出版年月日）。年だけ・年月だけでもよい */
+    val manufactureDate: PartialDate? = null,
 )
+
+/** 品物の種類（設計書 3.12）。DB には name を保存する */
+enum class ItemKind {
+    BOOK,
+    OTHER,
+    ;
+
+    companion object {
+        fun parse(value: String?): ItemKind = entries.firstOrNull { it.name == value } ?: OTHER
+    }
+}
 
 /** タグ（設計書 3.10）。最初から用意したもの（builtIn）は削除できない */
 data class Tag(val id: Long, val name: String, val builtIn: Boolean, val sortOrder: Int) {
@@ -37,13 +52,30 @@ data class Tag(val id: Long, val name: String, val builtIn: Boolean, val sortOrd
 /** 一覧のソート項目（設計書 3.5） */
 enum class SortKey { OFFICIAL_NAME, SHORT_NAME, MAKER, TAG, OUTBOUND_DATE, INBOUND_DATE }
 
-/** 一覧の行に表示できる項目（設計書 3.5） */
-enum class Column { OFFICIAL_NAME, SHORT_NAME, MAKER, TAG, OUTBOUND_DATE, INBOUND_DATE }
+/**
+ * 一覧の行に表示できる項目（設計書 3.5）。
+ * [defaultVisible] は設定がまだないときの表示（あとから足した製造年月日は、最初は表示しない）。
+ */
+enum class Column(val defaultVisible: Boolean = true) {
+    OFFICIAL_NAME,
+    SHORT_NAME,
+    MAKER,
+    KIND,
+    MANUFACTURE_DATE(defaultVisible = false),
+    TAG,
+    OUTBOUND_DATE,
+    INBOUND_DATE,
+    ;
+
+    companion object {
+        val DEFAULT_VISIBLE: Set<Column> = entries.filter { it.defaultVisible }.toSet()
+    }
+}
 
 data class ListSettings(
     val sortKey: SortKey = SortKey.OFFICIAL_NAME,
     val ascending: Boolean = true,
-    val visibleColumns: Set<Column> = Column.entries.toSet(),
+    val visibleColumns: Set<Column> = Column.DEFAULT_VISIBLE,
 )
 
 /** バーコード種別（設計書 3.6）。DB には name を保存する */
@@ -59,6 +91,8 @@ data class BarcodeMaster(
     val officialName: String,
     val shortName: String,
     val maker: String,
+    val kind: ItemKind = ItemKind.OTHER,
+    val manufactureDate: PartialDate? = null,
 )
 
 /** 画像上の位置（ピクセル） */
@@ -88,6 +122,8 @@ data class ItemDraft(
     val barcode: String = "",
     val barcodeFormat: String = "",
     val tagId: Long? = null,
+    val kind: ItemKind = ItemKind.OTHER,
+    val manufactureDate: PartialDate? = null,
 ) {
     fun text(target: TextTarget): String = when (target) {
         TextTarget.OFFICIAL_NAME -> officialName
@@ -121,6 +157,8 @@ data class ItemDraft(
             barcode = item.barcode,
             barcodeFormat = item.barcodeFormat,
             tagId = item.tagId,
+            kind = item.kind,
+            manufactureDate = item.manufactureDate,
         )
     }
 }

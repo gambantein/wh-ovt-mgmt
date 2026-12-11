@@ -7,14 +7,21 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.gambantein.whovtmgmt.data.ItemRepository
 import io.github.gambantein.whovtmgmt.data.TagRepository
 import io.github.gambantein.whovtmgmt.data.barcode.BarcodeRepository
+import io.github.gambantein.whovtmgmt.data.book.BookLookup
+import io.github.gambantein.whovtmgmt.data.book.BookLookupResult
+import io.github.gambantein.whovtmgmt.data.book.BookSource
+import io.github.gambantein.whovtmgmt.data.book.Isbn
 import io.github.gambantein.whovtmgmt.data.barcode.StillBarcodeReader
 import io.github.gambantein.whovtmgmt.data.ocr.ProductTextRecognizer
 import io.github.gambantein.whovtmgmt.data.photo.PhotoStorage
 import io.github.gambantein.whovtmgmt.domain.DraftRules
 import io.github.gambantein.whovtmgmt.domain.InsertMode
 import io.github.gambantein.whovtmgmt.domain.model.AddFlow
+import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeMaster
 import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import io.github.gambantein.whovtmgmt.domain.model.RecognizedLine
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
 import io.github.gambantein.whovtmgmt.domain.model.Tag
@@ -53,8 +60,12 @@ data class FormUiState(
     val showNameError: Boolean = false,
     val saving: Boolean = false,
     val processingPhoto: Boolean = false,
-    /** 台帳から自動入力した欄（色を変えて示す） */
+    /** 台帳・書籍DBから自動入力した欄（色を変えて示す） */
     val autofilled: Set<TextTarget> = emptySet(),
+    /** 製造年月日（出版年月日）を自動入力した */
+    val autofilledDate: Boolean = false,
+    /** 書籍DBを調べている（設計書 3.13） */
+    val lookingUpBook: Boolean = false,
     /** 同じバーコードで登録済みの品物の数（追加時のみ） */
     val duplicateCount: Int = 0,
     /** 写真に複数のバーコードが写っていたときの候補 */
@@ -69,6 +80,12 @@ sealed interface FormEvent {
     data object SaveFailed : FormEvent
     data object NameRequired : FormEvent
     data class Autofilled(val canOverwrite: Boolean) : FormEvent
+    /** 書籍DBから入れた（[source] は出典としてお知らせに出す） */
+    data class BookFilled(val source: BookSource, val canOverwrite: Boolean) : FormEvent
+    data object BookNotFound : FormEvent
+    data object BookLookupFailed : FormEvent
+    /** 書籍の2段目のバーコードを読んだ */
+    data object BookSecondCode : FormEvent
     data class Inserted(val target: TextTarget) : FormEvent
     data object NotFound : FormEvent
 }
@@ -78,6 +95,7 @@ sealed interface FormEvent {
  * 追加・編集それぞれのネストグラフにスコープし、撮影・スキャン・文字を拾う画面と下書きを共有する。
  */
 abstract class ItemFormViewModel(
+    private val bookLookup: BookLookup,
     tagRepository: TagRepository,
     protected val itemRepository: ItemRepository,
     private val barcodeRepository: BarcodeRepository,
@@ -112,6 +130,15 @@ abstract class ItemFormViewModel(
 
     fun updateDraft(transform: (ItemDraft) -> ItemDraft) = setDraft(transform(_state.value.draft))
 
+    /** 種類（設計書 3.12）。名前などの見出しが変わるだけで、入力した値はそのまま */
+    fun setKind(kind: ItemKind) = updateDraft { it.copy(kind = kind) }
+
+    /** 製造年月日（出版年月日）。利用者が直したら自動入力の色を外す */
+    fun setManufactureDate(date: PartialDate?) {
+        _state.update { it.copy(autofilledDate = false) }
+        updateDraft { it.copy(manufactureDate = date) }
+    }
+
     /** 名前の欄を利用者が直したら、自動入力の色を外す */
     fun updateText(target: TextTarget, value: String) {
         _state.update { it.copy(autofilled = it.autofilled - target) }
@@ -138,23 +165,69 @@ abstract class ItemFormViewModel(
         viewModelScope.launch { applyBarcode(code) }
     }
 
+    /**
+     * バーコードを入れる（設計書 3.6・3.13）。
+     * 1. 台帳にあれば、その値を空欄に入れる。
+     * 2. 台帳になく ISBN なら、書籍DBから書籍名・著者・出版社・出版年月日を取り出して空欄に入れる。
+     * ISBN なら、見つかったかどうかにかかわらず種類を「書籍」にする。
+     */
     private suspend fun applyBarcode(code: ScannedCode) {
         _state.update { it.copy(barcodeCandidates = emptyList()) }
-        setDraft(_state.value.draft.copy(barcode = code.value, barcodeFormat = code.format.name))
-        val master = barcodeRepository.find(code.value)
-        lastMaster = master
-        if (master != null) {
-            val result = DraftRules.applyMaster(_state.value.draft, master)
-            setDraft(result.draft)
-            _state.update { it.copy(autofilled = it.autofilled + result.filled) }
-            if (result.filled.isNotEmpty() || result.conflicts.isNotEmpty()) {
-                emit(FormEvent.Autofilled(canOverwrite = result.conflicts.isNotEmpty()))
-            }
+        val isJan = code.format == BarcodeFormat.JAN
+        if (isJan && Isbn.isBookSecondCode(code.value)) {
+            emit(FormEvent.BookSecondCode)
+            return
         }
+        val isbn = isJan && Isbn.isIsbn13(code.value)
+        val draft = _state.value.draft.copy(barcode = code.value, barcodeFormat = code.format.name)
+        setDraft(if (isbn) draft.copy(kind = ItemKind.BOOK) else draft)
         if (!_state.value.isEdit) {
             val count = itemRepository.findByBarcode(code.value).size
             _state.update { it.copy(duplicateCount = count) }
         }
+        val master = barcodeRepository.find(code.value)
+        lastMaster = master
+        when {
+            master != null -> applyFound(master) { FormEvent.Autofilled(canOverwrite = it) }
+            isbn -> lookUpBook(code.value)
+        }
+    }
+
+    private suspend fun lookUpBook(isbn: String) {
+        _state.update { it.copy(lookingUpBook = true) }
+        val result = try {
+            bookLookup.lookup(isbn)
+        } finally {
+            _state.update { it.copy(lookingUpBook = false) }
+        }
+        // 調べている間に別のバーコードに変わっていたら使わない
+        if (_state.value.draft.barcode != isbn) return
+        when (result) {
+            is BookLookupResult.Found -> {
+                val info = result.info
+                val master = BarcodeMaster(
+                    barcode = isbn,
+                    format = BarcodeFormat.JAN,
+                    officialName = info.title,
+                    shortName = info.authors,
+                    maker = info.publisher,
+                    kind = ItemKind.BOOK,
+                    manufactureDate = info.published,
+                )
+                lastMaster = master
+                applyFound(master) { FormEvent.BookFilled(info.source, canOverwrite = it) }
+            }
+            BookLookupResult.NotFound -> emit(FormEvent.BookNotFound)
+            BookLookupResult.Failed -> emit(FormEvent.BookLookupFailed)
+        }
+    }
+
+    /** 空欄だけに入れ、入れた欄の色を変える。入力済みで違う値の欄があれば「上書きする」を出す */
+    private fun applyFound(master: BarcodeMaster, event: (canOverwrite: Boolean) -> FormEvent) {
+        val result = DraftRules.applyMaster(_state.value.draft, master)
+        setDraft(result.draft)
+        _state.update { it.copy(autofilled = it.autofilled + result.filled, autofilledDate = it.autofilledDate || result.dateFilled) }
+        if (result.anyFilled || result.hasConflicts) emit(event(result.hasConflicts))
     }
 
     /** お知らせの「上書きする」 */
@@ -162,7 +235,10 @@ abstract class ItemFormViewModel(
         val master = lastMaster ?: return
         setDraft(DraftRules.overwriteWithMaster(_state.value.draft, master))
         _state.update {
-            it.copy(autofilled = it.autofilled + TextTarget.entries.filter { t -> master.valueFor(t).isNotBlank() })
+            it.copy(
+                autofilled = it.autofilled + TextTarget.entries.filter { t -> master.valueFor(t).isNotBlank() },
+                autofilledDate = it.autofilledDate || master.manufactureDate != null,
+            )
         }
     }
 
@@ -300,13 +376,14 @@ abstract class ItemFormViewModel(
 
 @HiltViewModel
 class AddItemViewModel @Inject constructor(
+    bookLookup: BookLookup,
     tagRepository: TagRepository,
     itemRepository: ItemRepository,
     barcodeRepository: BarcodeRepository,
     photoStorage: PhotoStorage,
     stillBarcodeReader: StillBarcodeReader,
     textRecognizer: ProductTextRecognizer,
-) : ItemFormViewModel(tagRepository, itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
+) : ItemFormViewModel(bookLookup, tagRepository, itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
 
     /** 追加（F1・F2 共通）：入庫日＝今日、数量＝1 */
     fun start(flow: AddFlow, prefill: ScannedCode?) {
@@ -327,13 +404,14 @@ class AddItemViewModel @Inject constructor(
 
 @HiltViewModel
 class EditItemViewModel @Inject constructor(
+    bookLookup: BookLookup,
     tagRepository: TagRepository,
     itemRepository: ItemRepository,
     barcodeRepository: BarcodeRepository,
     photoStorage: PhotoStorage,
     stillBarcodeReader: StillBarcodeReader,
     textRecognizer: ProductTextRecognizer,
-) : ItemFormViewModel(tagRepository, itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
+) : ItemFormViewModel(bookLookup, tagRepository, itemRepository, barcodeRepository, photoStorage, stillBarcodeReader, textRecognizer) {
     private var itemId: Long = 0
     private var createdAt: Long = 0
     private var started = false

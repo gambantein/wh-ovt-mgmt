@@ -17,6 +17,16 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseKeystore = keystoreProperties.getProperty("storeFile") != null
 
+/**
+ * Google Books API のキー（任意。設計書 3.13）。
+ * local.properties（Git に入れない）の googleBooksApiKey から読む。なければ国立国会図書館サーチだけを使う。
+ */
+val googleBooksApiKey: String = Properties().run {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+    getProperty("googleBooksApiKey").orEmpty().trim()
+}
+
 android {
     namespace = "io.github.gambantein.whovtmgmt"
     compileSdk {
@@ -32,6 +42,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"" + googleBooksApiKey.replace("\"", "") + "\"")
     }
 
     signingConfigs {
@@ -59,6 +70,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests {

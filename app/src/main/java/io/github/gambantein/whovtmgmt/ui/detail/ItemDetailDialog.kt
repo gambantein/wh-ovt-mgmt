@@ -57,7 +57,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.gambantein.whovtmgmt.R
 import io.github.gambantein.whovtmgmt.domain.model.Item
+import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import io.github.gambantein.whovtmgmt.ui.common.display
+import io.github.gambantein.whovtmgmt.ui.common.displayOrDash
+import io.github.gambantein.whovtmgmt.ui.common.labelRes
+import io.github.gambantein.whovtmgmt.ui.common.manufactureDateLabelRes
 import io.github.gambantein.whovtmgmt.ui.common.orDash
 import io.github.gambantein.whovtmgmt.ui.theme.AppColors
 import kotlinx.coroutines.delay
@@ -184,10 +188,13 @@ private fun DetailPhoto(photoPath: String?, onClick: () -> Unit) {
 
 @Composable
 private fun DetailFields(item: Item) {
+    // 種類が「書籍」なら、見出しを書籍名・著者・出版社・出版年月日にする（設計書 3.12）
     val rows = listOf(
-        R.string.column_official_name to item.officialName.orDash(),
-        R.string.column_short_name to item.shortName.orDash(),
-        R.string.column_maker to item.maker.orDash(),
+        R.string.field_kind to stringResource(item.kind.labelRes()),
+        TextTarget.OFFICIAL_NAME.labelRes(item.kind) to item.officialName.orDash(),
+        TextTarget.SHORT_NAME.labelRes(item.kind) to item.shortName.orDash(),
+        TextTarget.MAKER.labelRes(item.kind) to item.maker.orDash(),
+        item.kind.manufactureDateLabelRes() to item.manufactureDate.displayOrDash(),
         R.string.field_tag to (item.tagName ?: "—"),
         R.string.field_address to item.address.orDash(),
         R.string.field_inbound_date to item.inboundDate.display(),

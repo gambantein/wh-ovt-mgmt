@@ -5,6 +5,8 @@ import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeMaster
 import io.github.gambantein.whovtmgmt.domain.model.Box
 import io.github.gambantein.whovtmgmt.domain.model.ItemDraft
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
+import io.github.gambantein.whovtmgmt.domain.model.PartialDate
 import io.github.gambantein.whovtmgmt.domain.model.RecognizedLine
 import io.github.gambantein.whovtmgmt.domain.model.TextTarget
 import org.junit.Test
@@ -21,6 +23,32 @@ class DraftRulesTest {
         assertThat(result.draft.maker).isEqualTo("日本精機")
         assertThat(result.filled).containsExactly(TextTarget.OFFICIAL_NAME, TextTarget.MAKER)
         assertThat(result.conflicts).containsExactly(TextTarget.SHORT_NAME)
+    }
+
+    @Test fun bookMasterSetsKindAndFillsPublishedDate() {
+        val book = BarcodeMaster(
+            "9784088820194", BarcodeFormat.JAN, "ゆらぎ荘の幽奈さん 17", "ミウラタダヒロ", "集英社",
+            kind = ItemKind.BOOK, manufactureDate = PartialDate(2019, 8),
+        )
+        val result = DraftRules.applyMaster(ItemDraft(), book)
+        assertThat(result.draft.kind).isEqualTo(ItemKind.BOOK)
+        assertThat(result.draft.manufactureDate).isEqualTo(PartialDate(2019, 8))
+        assertThat(result.dateFilled).isTrue()
+        assertThat(result.anyFilled).isTrue()
+        assertThat(result.hasConflicts).isFalse()
+
+        // 入力済みで違う日付は書き換えず、「上書きする」で置き換える
+        val typed = ItemDraft(manufactureDate = PartialDate(2020, 1, 1))
+        val conflict = DraftRules.applyMaster(typed, book)
+        assertThat(conflict.draft.manufactureDate).isEqualTo(PartialDate(2020, 1, 1))
+        assertThat(conflict.dateConflict).isTrue()
+        assertThat(DraftRules.overwriteWithMaster(typed, book).manufactureDate).isEqualTo(PartialDate(2019, 8))
+    }
+
+    @Test fun otherMasterKeepsKindChosenByUser() {
+        val result = DraftRules.applyMaster(ItemDraft(kind = ItemKind.BOOK), master)
+        assertThat(result.draft.kind).isEqualTo(ItemKind.BOOK)
+        assertThat(result.dateFilled).isFalse()
     }
 
     @Test fun sameValueIsNotAConflict() {

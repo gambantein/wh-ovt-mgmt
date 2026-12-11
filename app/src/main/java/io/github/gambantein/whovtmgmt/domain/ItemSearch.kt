@@ -1,6 +1,7 @@
 package io.github.gambantein.whovtmgmt.domain
 
 import io.github.gambantein.whovtmgmt.domain.model.Item
+import io.github.gambantein.whovtmgmt.domain.model.ItemKind
 import java.time.LocalDate
 
 /** 文字の一致のしかた */
@@ -36,11 +37,13 @@ data class SearchCriteria(
     val shortName: String = "",
     val shortNameMatch: TextMatch = TextMatch.CONTAINS,
     val tag: TagCondition = TagCondition.Any,
+    /** 種類（null は指定なし） */
+    val kind: ItemKind? = null,
     val inbound: DateRange = DateRange(),
     val outbound: DateRange = DateRange(),
 ) {
     val isActive: Boolean
-        get() = officialName.isNotBlank() || shortName.isNotBlank() || tag != TagCondition.Any ||
+        get() = officialName.isNotBlank() || shortName.isNotBlank() || tag != TagCondition.Any || kind != null ||
             !inbound.isEmpty || !outbound.isEmpty
 
     val isValid: Boolean get() = !inbound.isInverted && !outbound.isInverted
@@ -54,6 +57,7 @@ object ItemSearch {
         text(item.officialName, c.officialName, c.officialNameMatch) &&
             text(item.shortName, c.shortName, c.shortNameMatch) &&
             tag(item, c.tag) &&
+            (c.kind == null || item.kind == c.kind) &&
             c.inbound.contains(item.inboundDate) &&
             c.outbound.contains(item.outboundDate)
 

@@ -19,7 +19,7 @@ class ListSettingsRepository @Inject constructor(private val dataStore: DataStor
 
     val settings: Flow<ListSettings> = dataStore.data.map { prefs ->
         val sortKey = prefs[SORT_KEY]?.let { runCatching { SortKey.valueOf(it) }.getOrNull() } ?: SortKey.OFFICIAL_NAME
-        val visible = Column.entries.filter { prefs[showKey(it)] ?: true }.toSet()
+        val visible = Column.entries.filter { prefs[showKey(it)] ?: it.defaultVisible }.toSet()
         ListSettings(
             sortKey = sortKey,
             ascending = prefs[SORT_ASCENDING] ?: true,
@@ -48,7 +48,7 @@ class ListSettingsRepository @Inject constructor(private val dataStore: DataStor
     suspend fun setColumnVisible(column: Column, visible: Boolean) {
         dataStore.edit { prefs ->
             if (!visible) {
-                val othersVisible = Column.entries.filter { it != column }.count { prefs[showKey(it)] ?: true }
+                val othersVisible = Column.entries.filter { it != column }.count { prefs[showKey(it)] ?: it.defaultVisible }
                 if (othersVisible == 0) return@edit
             }
             prefs[showKey(column)] = visible

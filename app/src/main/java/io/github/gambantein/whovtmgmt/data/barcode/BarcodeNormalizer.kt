@@ -1,5 +1,6 @@
 package io.github.gambantein.whovtmgmt.data.barcode
 
+import io.github.gambantein.whovtmgmt.data.book.Isbn
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
 
@@ -32,10 +33,14 @@ object BarcodeNormalizer {
         BarcodeFormat.QR -> normalizeQr(raw)?.let { ScannedCode(it, BarcodeFormat.QR) }
     }
 
-    /** 手入力：数字だけなら JAN として確認し、それ以外は QR の値として扱う */
+    /**
+     * 手入力：ISBN（ハイフン付き・10桁も可）は13桁の JAN に直す。
+     * 数字だけなら JAN として確認し、それ以外は QR の値として扱う。
+     */
     fun fromManualInput(text: String): ScannedCode? {
         val value = text.trim()
         if (value.isEmpty()) return null
+        Isbn.normalizeInput(value)?.let { return ScannedCode(it, BarcodeFormat.JAN) }
         return if (value.all { it in '0'..'9' }) {
             normalize(value, BarcodeFormat.JAN)
         } else {

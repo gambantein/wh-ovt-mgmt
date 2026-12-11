@@ -10,6 +10,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import io.github.gambantein.whovtmgmt.data.book.Isbn
 import io.github.gambantein.whovtmgmt.domain.model.BarcodeFormat
 import io.github.gambantein.whovtmgmt.domain.model.ScannedCode
 import kotlinx.coroutines.tasks.await
@@ -60,7 +61,8 @@ class BarcodeAnalyzer(private val onDetected: (ScannedCode) -> Unit) : ImageAnal
         val input = InputImage.fromMediaImage(media, image.imageInfo.rotationDegrees)
         scanner.process(input)
             .addOnSuccessListener { barcodes ->
-                val code = barcodes.firstNotNullOfOrNull { it.toScannedCode() }
+                // 書籍の2段目（191・192 で始まる）は読み飛ばし、上段の ISBN を読む（設計書 3.13）
+                val code = barcodes.mapNotNull { it.toScannedCode() }.firstOrNull { !it.isBookSecondCode() }
                 if (code == null) {
                     streak = 0
                     lastValue = null
@@ -92,5 +94,8 @@ class StillBarcodeReader @Inject constructor() {
         runCatching { scanner.process(InputImage.fromBitmap(bitmap, 0)).await() }
             .getOrDefault(emptyList())
             .mapNotNull { it.toScannedCode() }
+            .filterNot { it.isBookSecondCode() }
             .distinct()
 }
+
+private fun ScannedCode.isBookSecondCode() = format == BarcodeFormat.JAN && Isbn.isBookSecondCode(value)
